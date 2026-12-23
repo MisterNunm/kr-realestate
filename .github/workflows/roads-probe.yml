@@ -12,9 +12,24 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/mapsmithlab/durumap/releases/tags/nodelink-20261221 --jq '.name, .author.login, .created_at, .body, (.assets[] | "\(.name) \(.size) \(.digest) \(.browser_download_url)")'
-          gh api repos/mapsmithlab/durumap --jq '[.owner.type, .created_at, .pushed_at, .license.spdx_id, .description] | @tsv'
-          mkdir -p copy && cd copy
+          pip install -q pyshp numpy 2>&1 | tail -1
           gh release download nodelink-20261221 --repo mapsmithlab/durumap
-          ls -l; sha256sum *
-          for z in *.zip; do [ -f "$z" ] && python3 -m zipfile -l "$z"; done || true
+          unzip -q *.NODELINKDATA.zip -d copy
+          cat copy/*.prj | head -c 420; echo; iconv -f cp949 -t utf8 -c copy/*.csv
+          cat > p.py <<'P'
+          import collections, shapefile, time
+          t = time.time()
+          node = shapefile.Reader(dbf=open("copy/MOCT_NODE.dbf", "rb"), encoding="cp949", encodingErrors="replace")
+          print("NODE", len(node), node.fields); print(node.record(0))
+          turn = shapefile.Reader(dbf=open("copy/TURNINFO.dbf", "rb"), encoding="cp949", encodingErrors="replace")
+          print("TURN", len(turn), turn.fields, turn.record(0))
+          r = shapefile.Reader("copy/MOCT_LINK", encoding="cp949", encodingErrors="replace")
+          print("LINK", len(r), r.fields, r.bbox)
+          ranks, region = collections.Counter(), collections.Counter()
+          for i, rec in enumerate(r.iterRecords()):
+              d = rec.as_dict()
+              ranks[d.get("ROAD_RANK")] += 1; region[str(d["LINK_ID"])[:3]] += 1
+              if i in (0, 1, 500000): print(d, r.shape(i).points[:3])
+          print(ranks); print(region.most_common(60)); print(time.time() - t)
+          P
+          python3 p.py
