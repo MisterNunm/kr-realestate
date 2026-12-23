@@ -55,21 +55,39 @@ def record_year(record, built):
     return record["built"] is not None and abs(record["built"] - built) <= 1
 
 
+def deal_counts(data):
+    """12-month deals per (시군구, building index), to weigh the match by use."""
+    counts = collections.Counter()
+    for path in glob.glob(os.path.join(data, "summary", "*.json")):
+        with open(path, encoding="utf-8") as file:
+            table = json.load(file)
+        columns = [i for i, name in enumerate(table["cols"]) if name.endswith("_n12")]
+        for row in table["rows"]:
+            counts[row[0], row[1]] += sum(row[i] for i in columns)
+    return counts
+
+
 def enrich(data, records, log=print):
     index, total = Index(records), collections.Counter()
-    centers = {}
+    centers, deals, missed = {}, deal_counts(data), []
     for path in sorted(glob.glob(os.path.join(data, "complexes", "*.json"))):
         region = os.path.basename(path)[:-5]
         with open(path, encoding="utf-8") as file:
             content = json.load(file)
-        for item in content["complexes"]:
+        for position, item in enumerate(content["complexes"]):
+            used = deals[region, position]
+            total["deals"] += used
             total["complexes"] += 1
             record = index.find(region, item)
             if record:
                 total["matched"] += 1
+                total["deals matched"] += used
+                total["deals with parking"] += used * (record["parking"] is not None)
                 for field in FIELDS:
                     item[field] = record[field]
                     total[field] += record[field] is not None
+            else:
+                missed.append((used, region, item["dong"], item["jibun"], item["name"], item["built"]))
         points = [(c["lat"], c["lng"]) for c in content["complexes"] if c["lat"]]
         if points:
             centers[region] = [round(statistics.median(p[i] for p in points), 5) for i in (0, 1)]
@@ -84,4 +102,6 @@ def enrich(data, records, log=print):
         with open(regions, "w", encoding="utf-8") as file:
             json.dump(content, file, ensure_ascii=False, separators=(",", ":"))
     log(dict(total))
+    for row in sorted(missed, key=lambda r: -r[0])[:40]:
+        log("not matched:", *row)
     return total
