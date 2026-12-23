@@ -8,11 +8,11 @@ on:
 permissions:
   contents: write # results are kept in a GitHub Release
 concurrency:
-  group: buildings
+  group: buildings-${{ github.ref }}
 jobs:
   buildings:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 300
     env:
       DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
       GH_TOKEN: ${{ github.token }}
@@ -38,8 +38,8 @@ jobs:
           done
       - name: Collect
         run: |
-          [ "$ON_MAIN" = true ] && limit=4500 || limit=300
-          python3 -m buildings collect --limit "$limit"
+          [ "$ON_MAIN" = true ] && set -- --limit 4500 || set -- --limit 160 --minutes 8
+          python3 -m buildings collect "$@"
       - name: Publish
         if: ${{ env.ON_MAIN == 'true' }}
         run: gh release upload raw-data raw/buildings-11.jsonl.gz $(ls raw/kapt-11.jsonl.gz raw/register-11.jsonl.gz 2>/dev/null) --clobber
