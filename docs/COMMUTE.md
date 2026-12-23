@@ -26,7 +26,8 @@ The `Build commute data` workflow runs monthly and keeps `commute-rail.json.gz` 
 
 ## Gaps
 
-- No times for GTX-A, 인천2호선 and 에버라인, so trips that would use them look longer. 공항철도 직통 is left out on purpose.
+- 인천2호선 is an estimate: straight-line distance between stations at the published average speed (32.5 km/h), with the operator's intervals. GTX-A uses the running times and morning intervals announced by 국토교통부; its midday interval is left empty, and 서울역-수서 is not connected yet. 에버라인 uses its published station times and intervals.
+- 공항철도 직통 is left out on purpose.
 - Some timetables are old: 우이신설선 is from 2022-05 and 의정부경전철 from 2023-09.
 - Transfers without a published walking time use the median of the others, about 4 minutes. The build log lists them.
 - Two stations with different names are never joined by a walk.

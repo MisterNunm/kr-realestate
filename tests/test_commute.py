@@ -6,7 +6,7 @@ from datetime import time
 
 import pytest
 
-from pipeline.commute import bus, enrich, national, national_roads, seoul, seoul_bus
+from pipeline.commute import bus, enrich, national, national_roads, regular, seoul, seoul_bus
 from pipeline.commute.nearby import nearest_stations
 from pipeline.commute.rail import build_trips, headways, parse_time, rail_json, travel_minutes
 from pipeline.commute.roads import Link, Network
@@ -129,10 +129,9 @@ def test_road_map_loading(monkeypatch):
         return fields, lambda: [(0.4, 0), (99.6, 0)]
 
     speeds = {"1001": {"peak": 20, "offpeak": 30}, "1002": {"peak": 40, "offpeak": 60}, "9": {"peak": 1, "offpeak": 1}}
-    monkeypatch.setattr(national_roads, "MIN_AREA_LINKS", 2)
     links, filled, known = national_roads.load([
         record("1001", "a", "b", rank="101"), record("1002", "b", "a", lanes=3, name="-"),
-        record("1003", "a", "z"), record("2001", "a", "b"),
+        record("1003", "a", "z"), record("9001", "a", "b"),
     ], speeds)
     assert [(l.id, l.name, l.main, l.open) for l in links] == [
         ("1001", "길", True, False), ("1002", "", True, True), ("1003", "길", False, True)]
@@ -216,3 +215,29 @@ def test_seoul_bus_filters_and_times():
     assert seoul_bus.minutes_along([(37.5, 127.0), (37.5, 127.01), (37.5, 127.03)], 30) == [0, 10, 30]
     assert seoul_bus.commuter("143") and not seoul_bus.commuter("N16") and not seoul_bus.commuter("8762퇴근")
     assert seoul_bus.runs_all_day("04:00", "00:10") and not seoul_bus.runs_all_day("03:50", "05:00")
+
+
+def test_lines_with_intervals_only():
+    down, up = (regular.trains("GTX-A", d, s, [("07:00", "07:20", 10)])
+                for d, s in (("down", regular.GTX_NORTH), ("up", regular.reverse(regular.GTX_NORTH))))
+    assert len(down) == 2 and down[1].stops[0] == ("운정중앙역", 430, 430)
+    assert up[0].stops[1] == ("연신내역", 425.5, 426.25) and up[0].stops[-1][0] == "운정중앙역"
+
+    names = [f"가{i}" for i in range(15)]
+    def train(order, interval=None):
+        listed = "+".join(f"{i:03}-{n}" for i, n in enumerate(order, 1))
+        text = interval or "/".join(f"{i:03}-05:{30 + 2 * i}" for i in range(1, 15)) + "/015-:"
+        arrives = interval or "001-:/" + "/".join(f"{i:03}-05:{30 + 2 * i:02}" for i in range(2, 15)) + "/015-06:00"
+        return "Y1", "", "에버라인", "a", "b", "일반", "평일", listed, arrives, text, None, None, None
+    trips = regular.everline([train(names), train(names[::-1]),
+                              train(names, "운영시간 - 7:00 ~ 7:10  운행간격 - 5분")])
+    assert len(trips) == 4 and trips[0].stops[0] == ("가0역", 420, 420) and trips[0].stops[-1] == ("가14역", 448, 448)
+
+
+def test_incheon2_times_follow_the_average_speed():
+    names = [f"나{i}" for i in range(27)]
+    row = ("1", "", "인천지하철 2호선", "a", "b", "일반", "평일", ",".join(f"{i}-{n}" for i, n in enumerate(names)),
+           "운행시격 2분30초~10분", "", "30", None, None)
+    places = {f"나{i}역": (37 + i * 0.01, 127) for i in range(27)}
+    first = regular.incheon2([row], places)[0]
+    assert abs(first.stops[1][1] - 390 - 2.22) < 0.01

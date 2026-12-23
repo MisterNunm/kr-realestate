@@ -12,7 +12,7 @@ import hashlib
 import io
 import urllib.request
 import zipfile
-from collections import Counter, defaultdict
+from collections import defaultdict
 from statistics import mean, median
 
 import numpy as np
@@ -30,7 +30,9 @@ REGIONS = ("서울", "인천", "경기")
 HIGHWAYS = {"101", "102"}  # 고속국도, 도시고속국도
 NATIONAL_ROAD = "103"  # 일반국도
 WIDE_LANES = 3  # in one direction
-MIN_AREA_LINKS = 100  # link ids start with a 3-digit area number
+# Link ids start with a 3-digit area number: 서울, 인천 (its western districts were renumbered in
+# 2026) and 경기, checked against the map.
+AREAS = {str(n) for n in (*range(100, 125), *range(161, 175), *range(200, 246))}
 # 서울 is slowest from 17:00 to 19:00. The file averages all days of the week.
 PERIODS = {"peak": {"17", "18"}, "offpeak": {"10", "11", "12", "13", "14", "15"}}
 
@@ -88,18 +90,16 @@ def road_records(path):
 
 
 def load(records, speeds):
-    """(links, {link: speeds}, ids that have their own speed) for the areas the speeds cover.
+    """(links, {link: speeds}, ids that have their own speed) for 수도권.
 
     About half of the links, mostly the short pieces inside junctions, have no published
     speed, and without them no road connects to the next. They get the median speed of
-    their road rank in 수도권.
+    their road rank in 수도권. So do all links in 부천 and 용인, which the speed file leaves out.
     """
-    areas = Counter(id_[:3] for id_ in speeds)
-    areas = {area for area, count in areas.items() if count >= MIN_AREA_LINKS}
     links, ranks = [], {}
     for record, points in records:
         id_, rank, name = record["LINK_ID"], record["ROAD_RANK"], record["ROAD_NAME"].strip()
-        if id_[:3] not in areas:
+        if id_[:3] not in AREAS:
             continue
         ranks[id_] = rank
         links.append(Link(
