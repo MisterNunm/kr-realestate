@@ -141,7 +141,7 @@ test('세대수 names its source and is never guessed', () => {
   assert.equal(households({ parking: null }), null);
 });
 
-test('매수 후보: a price on the line belongs to the range that starts there', () => {
+test('가격별 검색: a price on the line belongs to the range that starts there', () => {
   assert.deepEqual([49999, 50000, 69999, 70000, 80000, 100000, 149999, 150000].map(bandOf), [0, 1, 1, 2, 3, 4, 4, 5]);
 });
 
@@ -161,13 +161,13 @@ test('세대수 and 주차 filters count buildings without a value and can let t
   assert.deepEqual(got({ parking: '1.5' }), [[], 3]);
 });
 
-test('매수 후보: every 서울 구 is in exactly one region', () => {
+test('가격별 검색: every 서울 구 is in exactly one region', () => {
   const all = SEOUL_GROUPS.flatMap(([, parts]) => parts);
   assert.equal(all.length, 25);
   assert.equal(new Set(all).size, 25);
 });
 
-test('매수 후보: named areas are taken out of their 시 or 구', () => {
+test('가격별 검색: named areas are taken out of their 시 or 구', () => {
   const at = (sido, name, dong, apt) => groupOf({ sido, name }, { dong, name: apt });
   assert.equal(at('서울', '송파구', '장지동', '위례아이파크'), '위례');
   assert.equal(at('서울', '송파구', '장지동', '송파파인타운1단지'), '강남권');
@@ -190,7 +190,7 @@ test('매수 후보: named areas are taken out of their 시 or 구', () => {
   assert.deepEqual(groupsOf('서울', regions).map((g) => g.name), ['위례', '강남권']);
 });
 
-test('매수 후보: one entry per building and range, from 12-month medians only', () => {
+test('가격별 검색: one entry per building and range, from 12-month medians only', () => {
   const list = [c({ areas: [59, 60, 84], units: { total: 500 } }), c({ areas: [84], units: null, parking: null })];
   const t = (b, a, med, n) => ({ region: '1', b, a, trade_med12: med, trade_n12: n, trade_last: med, trade_last_date: '2026-10-01' });
   const rows = [t(0, 0, 60000, 2), t(0, 1, 65000, 5), t(0, 2, 90000, 1), t(1, 0, 60000, 4), { ...t(1, 0, null, 0), trade_last: 60000 }];
@@ -199,6 +199,8 @@ test('매수 후보: one entry per building and range, from 12-month medians onl
   assert.deepEqual(go({ units: '300' }).map((x) => x[0]), ['1/0', '1/0']);
   assert.deepEqual(go({ deals: '5' }), [['1/0', 1, 7, 60000]]);
   assert.deepEqual(go({ order: 'units' }).at(-1)[0], '1/1');
+  rows.push({ region: '1', b: 1, a: 0, jeonse_med12: 48000, jeonse_n12: 3, jeonse_last: 50000, jeonse_last_date: '2026-11-01' });
+  assert.deepEqual(go({ deal: 'jeonse' }), [['1/1', 0, 3, 48000]]);
 });
 
 test('a 단지 split between schools says so, with its 동', () => {

@@ -1,4 +1,4 @@
-// Regions and price ranges of the 매수 후보 tab. Change them here.
+// Regions and price ranges of the 가격별 검색 tab. Change them here.
 
 // The 25 구 of 서울 in our own grouping.
 export const SEOUL_GROUPS = [

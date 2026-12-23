@@ -1,25 +1,32 @@
-// The 매수 후보 tab: 지역 x 가격대, from real 매매 deals of the last 12 months. No score of our own.
+// The 가격별 검색 tab: 지역 x 가격대, from real 매매 or 전세 deals of the last 12 months. No score of our own.
 import { $, foldFilters, h } from './dom.js';
 import { AREAS, commuteTo, findStation, nearestStation, tripTime } from './filter.js';
-import { areaShort, count, distance, households, money, nameOf, NONE, perUnit, schoolName, TYPE_NAMES } from './format.js';
+import { areaShort, count, DEAL_NAMES, distance, households, money, nameOf, NONE, perUnit, schoolName, TYPE_NAMES } from './format.js';
 import { bandOf, BANDS, groupOf, groupsOf } from './groups.js';
 
 export const TARGET_DEFAULTS = {
-  type: 'apt', sido: '서울', group: '', band: '', gu: '', area: '', built: '', units: '', parking: '', station: '', deals: '', dest: '', mins: '', order: 'deals',
+  type: 'apt', deal: 'trade', sido: '서울', group: '', band: '', gu: '', area: '', built: '', units: '', parking: '', station: '', deals: '', dest: '', mins: '', order: 'deals',
 };
 const PAGE = 50;
+const NOTES = {
+  trade: '최근 12개월 매매의 면적별 중앙값으로 나눈 단지 수입니다. 해제된 거래는 빼고, 직거래는 포함합니다.',
+  jeonse: '최근 12개월 전세 보증금의 면적별 중앙값으로 나눈 단지 수입니다. 월세가 있는 계약은 뺐습니다. 갱신 계약도 포함하므로 새로 구하는 전세 시세보다 낮을 수 있습니다.',
+};
+const NOTE = '면적에 따라 한 단지가 여러 가격대에 들어갈 수 있습니다. 통근 시간은 추정을 포함합니다. 조건을 걸면 그 자료가 없는 단지는 빠집니다.';
 
 /**
- * One entry per building and price range, holding its areas whose 12-month median 매매 price is in that range.
+ * One entry per building and price range, holding its areas whose 12-month median price (매매, or 전세 with `f.deal` jeonse) is in that range.
  * A building with an unknown value never passes a filter on that value.
  */
 export function targets(rows, complexesByRegion, f, rail = null) {
   const area = AREAS[f.area];
   const dest = rail && f.dest ? findStation(rail, f.dest) : -1;
+  const deal = f.deal === 'jeonse' ? 'jeonse' : 'trade';
   const found = new Map();
   const checked = new Map();
   for (const row of rows) {
-    if (!row.trade_n12 || row.trade_med12 == null) continue;
+    const [price, n, last, date] = ['med12', 'n12', 'last', 'last_date'].map((k) => row[`${deal}_${k}`]);
+    if (!n || price == null) continue;
     const c = complexesByRegion.get(row.region)?.[row.b];
     if (!c) continue;
     const m2 = c.areas[row.a];
@@ -28,14 +35,14 @@ export function targets(rows, complexesByRegion, f, rail = null) {
     if (!checked.has(building)) checked.set(building, facts(c, f, rail, dest));
     const known = checked.get(building);
     if (!known) continue;
-    const band = bandOf(row.trade_med12);
+    const band = bandOf(price);
     const key = `${building}/${band}`;
     let hit = found.get(key);
     if (!hit) found.set(key, (hit = { ...known, key: building, region: row.region, band, c, rows: [], n: 0, low: Infinity, date: '' }));
-    hit.rows.push({ a: row.a, m2, price: row.trade_med12, n: row.trade_n12, last: row.trade_last, date: row.trade_last_date });
-    hit.n += row.trade_n12;
-    hit.low = Math.min(hit.low, row.trade_med12);
-    if (row.trade_last_date > hit.date) { hit.date = row.trade_last_date; hit.last = row.trade_last; hit.lastArea = m2; }
+    hit.rows.push({ a: row.a, m2, price, n, last, date });
+    hit.n += n;
+    hit.low = Math.min(hit.low, price);
+    if (date > hit.date) { hit.date = date; hit.last = last; hit.lastArea = m2; }
   }
   const hits = [...found.values()].filter((x) => x.n >= (+f.deals || 1));
   for (const x of hits) x.rows.sort((a, b) => b.n - a.n || a.m2 - b.m2);
@@ -87,6 +94,7 @@ export function createTargets({ load, getRail, onOpen, onChange }) {
       if (field[k]) field[k].value = f[k];
     }
     $('t-order').value = f.order;
+    $('t-note').textContent = `${NOTES[f.deal]} ${NOTE}`;
     labelExtra();
   }
 
@@ -193,7 +201,7 @@ export function createTargets({ load, getRail, onOpen, onChange }) {
     $('t-gu').replaceChildren(h('option', { value: '' }, '전체'), ...codes.map((code) => h('option', { value: code }, names.get(code))));
     $('t-gu').value = f.gu;
     const shown = f.gu ? inCell.filter((x) => x.region === f.gu) : inCell;
-    $('t-title').textContent = `${label(group)} ${BANDS[+f.band][2]}: ${count(shown.length)}개 단지`;
+    $('t-title').textContent = `${label(group)} ${DEAL_NAMES[f.deal]} ${BANDS[+f.band][2]}: ${count(shown.length)}개 단지`;
     const withTrip = !!f.dest && findStation(rail, f.dest) >= 0;
     const heads = ['단지', '12개월 중앙값', '거래', '최근 거래', '세대수', '주차', '배정 초등학교', '가까운 역 (직선거리)', withTrip && `${rail.stations[findStation(rail, f.dest)].name}까지`].filter(Boolean);
     const td = (label, value) => h('td', { 'data-l': label, class: value == null ? 'none' : null }, h('div', {}, value ?? NONE));
@@ -230,7 +238,7 @@ export function createTargets({ load, getRail, onOpen, onChange }) {
     }, e.target.name === 'dest' ? 300 : 0);
   });
   form.addEventListener('submit', (e) => e.preventDefault());
-  form.addEventListener('reset', (e) => { e.preventDefault(); clearTimeout(timer); f = { ...TARGET_DEFAULTS, type: f.type, sido: f.sido }; refresh(); });
+  form.addEventListener('reset', (e) => { e.preventDefault(); clearTimeout(timer); f = { ...TARGET_DEFAULTS, type: f.type, deal: f.deal, sido: f.sido }; refresh(); });
   $('t-order').addEventListener('change', () => { f = { ...f, order: $('t-order').value }; select(); drawList(); onChange(); });
   $('t-gu').addEventListener('change', () => { f = { ...f, gu: $('t-gu').value }; limit = PAGE; drawList(); onChange(); });
   $('t-more').addEventListener('click', () => { limit += PAGE; drawList(); });
@@ -238,11 +246,13 @@ export function createTargets({ load, getRail, onOpen, onChange }) {
   return {
     refresh,
     type: () => f.type,
+    deal: () => f.deal,
     params: () => Object.fromEntries(Object.entries(f).filter(([k, v]) => v !== TARGET_DEFAULTS[k])),
     restore(p) {
       f = { ...TARGET_DEFAULTS };
       for (const k of Object.keys(f)) if (p.has(k)) f[k] = p.get(k);
       if (!TYPE_NAMES[f.type]) f.type = TARGET_DEFAULTS.type;
+      if (!NOTES[f.deal]) f.deal = TARGET_DEFAULTS.deal;
       if (!BANDS[f.band]) f.band = f.group = '';
     },
   };
