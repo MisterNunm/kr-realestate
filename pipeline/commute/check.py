@@ -5,7 +5,8 @@ import sys
 
 from .enrich import Roads
 
-PLACES = ("잠실역", "노원역", "김포공항역", "사당역", "구파발역", "천호역", "온수역", "강남역", "삼성역", "종각역")
+PLACES = ("잠실역", "노원역", "김포공항역", "사당역", "구파발역", "천호역", "온수역", "강남역", "삼성역", "종각역",
+          "수원역", "인천역", "부평역", "동탄역", "정자역", "의정부역", "대화역", "평택역", "양평역(경의중앙선)")
 RAIL = [("판교역", "강남역"), ("정자역", "강남역"), ("일산역", "종각역"), ("서현역", "삼성역"), ("검암역", "종각역"),
         ("장기역", "강남역"), ("소사역", "강남역"), ("남춘천역", "삼성역"), ("북한산우이역", "종각역"), ("잠실역", "강남역")]
 
@@ -21,7 +22,11 @@ def main(rail_path, roads_path):
         if reached < len(index) * 0.9:
             print(f"only {reached} stations can be reached from {station['name']}")
     roads = Roads(roads_path, rail["stations"])
+    ranked = sorted({link.name for link in roads.network.links if not link.open and link.name})
+    print(f"highways: {ranked[:60]}")
     for name in PLACES:
+        if name not in index:
+            continue
         station = rail["stations"][index[name]]
         road = roads.describe(station["lat"], station["lng"])
         times = ", ".join(f"{d['to']} {d['peak']}/{d['offpeak']}" for d in road["drive"])

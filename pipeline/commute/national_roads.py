@@ -1,0 +1,113 @@
+"""Loads 표준노드링크 (the national road network) and average taxi speeds for 수도권.
+
+Both are listed without usage restrictions. its.go.kr, which publishes the road network,
+does not answer GitHub, so the December 2026 file comes from a copy in another public
+repository. The checksum makes sure it stays the file that was checked.
+Speeds: data.go.kr 15069020 전국 노드링크별 평균택시속도, per link and hour.
+"""
+
+import csv
+import gzip
+import hashlib
+import io
+import urllib.request
+import zipfile
+from collections import defaultdict
+from statistics import mean
+
+import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+
+from .roads import Link
+
+ROADS_URL = ("https://github.com/mapsmithlab/durumap/releases/download/"
+             "nodelink-20261221/2026-12-17.NODELINKDATA.zip")
+ROADS_SHA256 = "bd2f74233563713b143c037eb5b948ff3e2c7763e523c025063d212946381d28"
+SPEEDS = "15069020"
+REGIONS = ("서울", "인천", "경기")
+
+HIGHWAYS = {"101", "102"}  # 고속국도, 도시고속국도
+NATIONAL_ROAD = "103"  # 일반국도
+WIDE_LANES = 3  # in one direction
+# 서울 is slowest from 17:00 to 19:00. The file averages all days of the week.
+PERIODS = {"peak": {"17", "18"}, "offpeak": {"10", "11", "12", "13", "14", "15"}}
+
+
+def download_roads(path):
+    with urllib.request.urlopen(ROADS_URL, timeout=300) as response:
+        raw = response.read()
+    if hashlib.sha256(raw).hexdigest() != ROADS_SHA256:
+        raise RuntimeError("the road file is not the one that was checked")
+    path.write_bytes(raw)
+
+
+def download_speeds(path):
+    """Keeps the 수도권 rows of the nationwide hourly file, which is about 575 MB."""
+    from buildings.sources import portal_file
+
+    _, raw = portal_file(SPEEDS)
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        # The archive repeats the same file.
+        biggest = max(archive.infolist(), key=lambda item: item.file_size)
+        with archive.open(biggest) as probe:
+            encoding = "utf-8-sig" if probe.read(3) == b"\xef\xbb\xbf" else "cp949"
+        with archive.open(biggest) as source, gzip.open(path, "wt", encoding="utf-8", newline="") as out:
+            rows = csv.reader(io.TextIOWrapper(source, encoding=encoding, newline=""))
+            writer = csv.writer(out)
+            header = next(rows)
+            if header != ["지역", "링크아이디", "도로명", "시간대별", "평균속도"]:
+                raise ValueError(f"unexpected columns: {header}")
+            writer.writerow(header)
+            writer.writerows(row for row in rows if row[0].startswith(REGIONS))
+
+
+def read_speeds(path):
+    """{link: {"peak": km/h, "offpeak": km/h}}, without links that miss either."""
+    hours = defaultdict(lambda: defaultdict(list))
+    with gzip.open(path, "rt", encoding="utf-8", newline="") as file:
+        rows = csv.reader(file)
+        next(rows)
+        for _, link, _, hour, speed in rows:
+            for period, wanted in PERIODS.items():
+                if hour in wanted and float(speed) > 0:
+                    hours[link][period].append(float(speed))
+    return {link: {p: mean(v) for p, v in found.items()} for link, found in hours.items() if len(found) == len(PERIODS)}
+
+
+def road_records(path):
+    """(attributes, points) of every link in the zip."""
+    import shapefile
+
+    with zipfile.ZipFile(path) as archive:
+        parts = {ext: io.BytesIO(archive.read(f"MOCT_LINK.{ext}")) for ext in ("shp", "shx", "dbf")}
+    reader = shapefile.Reader(**parts, encoding="cp949", encodingErrors="replace")
+    for number, record in enumerate(reader.iterRecords()):
+        yield record, lambda number=number: reader.shape(number).points
+
+
+def load(records, speeds):
+    """Links with a speed. A name of '-' means none."""
+    links = []
+    for record, points in records:
+        id_ = record["LINK_ID"]
+        if id_ not in speeds:
+            continue
+        rank, name = record["ROAD_RANK"], record["ROAD_NAME"].strip()
+        links.append(Link(
+            id_, "" if name == "-" else name,
+            main=rank in HIGHWAYS or rank == NATIONAL_ROAD or record["LANES"] >= WIDE_LANES,
+            points=[(round(x), round(y)) for x, y in points()],
+            start=record["F_NODE"], end=record["T_NODE"], open=rank not in HIGHWAYS,
+        ))
+    return links
+
+
+def largest_connected(links):
+    """Drops links that cannot reach, or be reached from, the main body of the network."""
+    names, nodes = np.unique([n for link in links for n in (link.start, link.end)], return_inverse=True)
+    starts, ends = nodes[0::2], nodes[1::2]
+    graph = coo_matrix((np.ones(len(links)), (starts, ends)), shape=(len(names), len(names)))
+    _, group = connected_components(graph, directed=True, connection="strong")
+    largest = np.bincount(group).argmax()
+    return [link for link, a, b in zip(links, starts, ends) if group[a] == largest and group[b] == largest]

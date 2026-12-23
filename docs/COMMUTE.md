@@ -10,7 +10,7 @@ The `Build commute data` workflow runs monthly and keeps `commute-rail.json.gz` 
 | Trains on 12 other lines | [국가철도공단 도시광역철도 운행정보](https://www.data.go.kr/data/15093878/fileData.do), downloaded from the rail portal |
 | Transfer walks | [서울교통공사 환승 데이터](https://data.seoul.go.kr/dataList/OA-22521/S/1/datasetView.do) |
 | Station coordinates | [서울시 역사마스터](https://data.seoul.go.kr/dataList/OA-21232/S/1/datasetView.do) |
-| 서울 road lines, link ids, classes | [OA-15060](https://data.seoul.go.kr/dataList/OA-15060/F/1/datasetView.do), [OA-15061](https://data.seoul.go.kr/dataList/OA-15061/S/1/datasetView.do), [OA-15059](https://data.seoul.go.kr/dataList/OA-15059/F/1/datasetView.do) |
+| Roads | 국토교통부 [표준노드링크](https://www.data.go.kr/data/15025526/fileData.do), 2026-12-17 file, from a [public copy](https://github.com/mapsmithlab/durumap/releases/tag/nodelink-20261221) because its.go.kr does not answer GitHub. The build checks its checksum |
 | Hourly average taxi speed per link | [국토교통부 평균택시속도](https://www.data.go.kr/data/15069020/fileData.do) |
 
 ## What the numbers mean
@@ -18,7 +18,7 @@ The `Build commute data` workflow runs monthly and keeps `commute-rail.json.gz` 
 - `rail.json` `minutes[i][j]`: average weekday trip starting between 07:00 and 08:50, including the wait for the first train and transfers. Not included: walking to and from the station.
 - `peak` and `offpeak` on a line: minutes between trains in the busier direction, 07:00-09:00 and 10:00-16:00.
 - `commute.stations`: up to 4 stations within 2 km. Walking minutes are estimated as straight line x 1.3 at 4.8 km/h.
-- `road.near`: main roads (도시고속도로, 주간선도로) within 2 km, in a straight line.
+- `road.near`: main roads within 2 km, in a straight line: 고속국도, 도시고속국도, 일반국도, and roads with 3 or more lanes in one direction.
 - `road.drive`: minutes at average taxi speed, peak 17:00-19:00 and off-peak 10:00-16:00, towards the destination. The source averages all days of the week, so weekday rush hours are worse than shown. Not live traffic.
 
 ## Gaps
@@ -27,6 +27,7 @@ The `Build commute data` workflow runs monthly and keeps `commute-rail.json.gz` 
 - Some timetables are old: 우이신설선 is from 2022-05 and 의정부경전철 from 2023-09.
 - Transfers without a published walking time use the median of the others, about 4 minutes. The build log lists them.
 - Two stations with different names are never joined by a walk.
-- Roads and driving cover 서울 only. The national road network (its.go.kr) does not answer GitHub or our cloud sessions. 경기 and 인천 need it.
-- Turn restrictions are not modelled, and link ends within 20 m count as one junction.
+- Only roads with a published taxi speed are used, so the smallest roads are missing.
+- Turn restrictions are not modelled.
+- The road file does not update by itself. To replace it, change the address and checksum in `pipeline/commute/national_roads.py`.
 - No bus times. The KTDB timetable cannot be used without its consent.

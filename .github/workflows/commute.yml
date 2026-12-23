@@ -11,7 +11,36 @@ concurrency:
   group: commute-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  speeds:
+    # Many GitHub machines cannot reach data.go.kr, so several try and one success is enough.
+    strategy:
+      fail-fast: false
+      matrix: {machine: [1, 2, 3, 4, 5, 6, 7, 8]}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that this machine can reach data.go.kr
+        id: reach
+        run: |
+          if curl -sS -m 15 -o /dev/null https://www.data.go.kr/; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@v5
+        if: ${{ steps.reach.outputs.ok }}
+        with: {python-version: "3.13"}
+      - name: Download the taxi speeds
+        if: ${{ steps.reach.outputs.ok }}
+        id: download
+        continue-on-error: true
+        run: |
+          pip install -q -r pipeline/commute/requirements.txt
+          python -c "from pathlib import Path; from pipeline.commute.national_roads import download_speeds; download_speeds(Path('speeds.csv.gz'))"
+      - uses: actions/upload-artifact@v4
+        if: ${{ steps.reach.outputs.ok && steps.download.outcome == 'success' }}
+        with: {name: "speeds-${{ matrix.machine }}", path: speeds.csv.gz, retention-days: 1}
   commute:
+    needs: speeds
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -23,6 +52,11 @@ jobs:
         with: {python-version: "3.13"}
       - run: pip install -q -r pipeline/commute/requirements.txt
       - run: python -m pytest -q tests/test_commute.py
+      - uses: actions/download-artifact@v4
+        with: {pattern: "speeds-*", path: speeds}
+      - run: |
+          mkdir -p download
+          mv "$(ls speeds/*/speeds.csv.gz | head -1)" download/speeds.csv.gz
       - run: python -m pipeline.commute.build_rail download out/commute-rail.json
       - run: python -m pipeline.commute.build_roads download out/commute-roads.json.gz
       - run: python -m pipeline.commute.check out/commute-rail.json out/commute-roads.json.gz

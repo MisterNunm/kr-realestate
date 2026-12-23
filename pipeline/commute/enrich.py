@@ -16,7 +16,7 @@ from .roads import Link, Network
 
 DESTINATIONS = ("삼성역", "강남역", "종각역")
 ROAD_BASIS = (
-    "서울시 도로망과 국토교통부 링크별 평균 택시속도(2025년) 기준 추정. 혼잡 17-19시, 낮 10-16시의 요일 구분 없는 평균이며 "
+    "표준노드링크(2026-12) 도로망과 국토교통부 링크별 평균 택시속도(2025년) 기준 추정. 혼잡 17-19시, 낮 10-16시의 요일 구분 없는 평균이며 "
     "실시간 교통 상황, 회전 제한, 주차 시간은 반영되지 않음. 도로 거리는 직선거리."
 )
 
@@ -25,11 +25,11 @@ class Roads:
     def __init__(self, path, stations):
         with gzip.open(path, "rt", encoding="utf-8") as file:
             rows = json.load(file)
-        self.project = Transformer.from_crs(4326, 5181, always_xy=True).transform
-        self.network = Network([Link(id_, name, main, points) for id_, name, main, points, _, _ in rows])
+        self.project = Transformer.from_crs(4326, 5186, always_xy=True).transform
+        self.network = Network([Link(*row[:7]) for row in rows])
         self.costs = {
-            period: self.network.link_minutes({row[0]: row[column] for row in rows if row[column]})
-            for period, column in (("peak", 4), ("offpeak", 5))
+            period: self.network.link_minutes({row[0]: row[column] for row in rows})
+            for period, column in (("peak", 7), ("offpeak", 8))
         }
         places = {s["name"]: self.project(s["lng"], s["lat"]) for s in stations if s["name"] in DESTINATIONS}
         self.times = {

@@ -6,7 +6,7 @@ from datetime import time
 
 import pytest
 
-from pipeline.commute import enrich, national, seoul
+from pipeline.commute import enrich, national, national_roads, seoul
 from pipeline.commute.nearby import nearest_stations
 from pipeline.commute.rail import build_trips, headways, parse_time, rail_json, travel_minutes
 from pipeline.commute.roads import Link, Network
@@ -105,19 +105,38 @@ def test_nearest_stations():
 
 def test_driving_respects_direction_and_missing_speeds():
     network = Network([
-        Link("1", "큰길", True, [(0, 0), (1000, 0)]),
-        Link("2", "작은길", False, [(1010, 0), (2010, 0)]),
-        Link("3", "작은길", False, [(2010, 10), (1010, 10)]),
+        Link("1", "큰길", True, [(0, 0), (1000, 0)], "a", "b"),
+        Link("2", "작은길", False, [(1000, 0), (2000, 0)], "b", "c"),
+        Link("3", "작은길", False, [(2000, 10), (1000, 10)], "c", "b"),
+        Link("4", "고속도로", True, [(0, 100), (2000, 100)], "x", "y", False),
     ])
-    costs = network.link_minutes({"1": 30, "2": 60})
-    to_east = network.times_to(2010, 0, costs)
+    costs = network.link_minutes({"1": 30, "2": 60, "4": 100})
+    to_east = network.times_to(2000, 0, costs)
     assert network.drive(0, 0, costs, to_east) == 3
     assert network.drive(500, 0, costs, to_east) == 2
+    assert network.drive(0, 90, costs, to_east) == 3  # never joins the highway from beside it
     to_west = network.times_to(0, 0, costs)
-    assert network.drive(2010, 0, costs, to_west) is None
+    assert network.drive(2000, 0, costs, to_west) is None
     assert network.drive(0, 5000, costs, to_east) is None
-    assert network.near(500, 300) == [{"name": "큰길", "m": 300}]
+    assert [n["name"] for n in network.near(500, 0)] == ["큰길", "고속도로"]
+    assert abs(network.near(500, 0)[1]["m"] - 100) <= 10
     assert network.near(500, 5000) == []
+
+
+def test_road_map_loading():
+    def record(id_, start, end, rank="107", lanes=1, name="길"):
+        fields = {"LINK_ID": id_, "F_NODE": start, "T_NODE": end, "ROAD_RANK": rank, "LANES": lanes, "ROAD_NAME": name}
+        return fields, lambda: [(0.4, 0), (99.6, 0)]
+
+    speeds = {i: {"peak": 20, "offpeak": 30} for i in "1234"}
+    links = national_roads.load([
+        record("1", "a", "b", rank="101"), record("2", "b", "a", lanes=3, name="-"),
+        record("3", "a", "z"), record("5", "a", "b"),
+    ], speeds)
+    assert [(l.id, l.name, l.main, l.open) for l in links] == [
+        ("1", "길", True, False), ("2", "", True, True), ("3", "길", False, True)]
+    assert links[0].points == [(0, 0), (100, 0)]
+    assert [l.id for l in national_roads.largest_connected(links)] == ["1", "2"]
 
 
 def test_enrich_leaves_buildings_without_a_coordinate_empty(tmp_path):
@@ -164,11 +183,12 @@ def test_national_timetable_formats():
 
 def test_roads_on_a_building(tmp_path):
     stations = [{"name": n, "lat": 37.5, "lng": 127.0 + i / 100} for i, n in enumerate(enrich.DESTINATIONS)]
-    project = enrich.Transformer.from_crs(4326, 5181, always_xy=True).transform
+    project = enrich.Transformer.from_crs(4326, 5186, always_xy=True).transform
     west, east = project(126.99, 37.5), project(127.03, 37.5)
     path = tmp_path / "roads.json.gz"
     with gzip.open(path, "wt", encoding="utf-8") as file:
-        json.dump([["1", "큰길", True, [west, east], 20, 40], ["2", "큰길", True, [east, west], 20, None]], file)
+        json.dump([["1", "큰길", True, [west, east], "a", "b", True, 20, 40],
+                   ["2", "큰길", True, [east, west], "b", "a", True, 20, 40]], file)
     road = enrich.Roads(path, stations).describe(37.5, 126.995)
     assert road["near"][0]["name"] == "큰길" and road["near"][0]["m"] <= 20
     first = road["drive"][0]
