@@ -3,6 +3,10 @@ on:
   schedule:
     - cron: "17 16 * * 6" # Sunday 01:17 in Korea, before the 실거래가 run
   workflow_dispatch:
+    inputs:
+      attempt:
+        description: Set by the workflow when it starts itself again
+        default: "1"
   push:
     paths: ["buildings/**", "tests/test_buildings.py", ".github/workflows/buildings.yml"]
 permissions:
@@ -23,6 +27,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest tests.test_buildings
+      - name: Check that this runner can reach the sources
+        id: check
+        run: python3 -m buildings check
+      - name: Try again on another runner, five times at most
+        if: ${{ failure() && steps.check.conclusion == 'failure' && env.ON_MAIN == 'true' }}
+        env:
+          ATTEMPT: ${{ inputs.attempt || '1' }}
+        run: |
+          if [ "$ATTEMPT" -lt 5 ]; then
+            gh workflow run buildings.yml --ref main -f attempt="$((ATTEMPT + 1))"
+          fi
       - run: pip install -q -r buildings/requirements.txt
       - name: Get earlier answers
         if: ${{ env.ON_MAIN == 'true' }}

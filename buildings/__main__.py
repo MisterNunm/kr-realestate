@@ -1,4 +1,4 @@
-"""python -m buildings collect | enrich"""
+"""python -m buildings check | collect | enrich"""
 
 import argparse
 import collections
@@ -77,13 +77,17 @@ def collect(path, limit, minutes):
 
 def main():
     parser = argparse.ArgumentParser(prog="buildings")
-    parser.add_argument("command", choices=["collect", "enrich"])
+    parser.add_argument("command", choices=["check", "collect", "enrich"])
     parser.add_argument("--file", default="raw/buildings-11.jsonl.gz")
     parser.add_argument("--data", default="site/data")
     parser.add_argument("--limit", type=int, default=4500, help="most lookups per API and run")
     parser.add_argument("--minutes", type=float, default=240, help="stop the lookups after this long")
     args = parser.parse_args()
-    if args.command == "collect":
+    if args.command == "check":
+        from . import sources
+        if not (sources.reachable() and api.Client("").reachable()):
+            raise SystemExit("This machine cannot reach the Korean sites.")
+    elif args.command == "collect":
         collect(args.file, args.limit, args.minutes)
     elif not os.path.exists(args.file):
         print(f"{args.file} does not exist yet, so building info stays empty")
