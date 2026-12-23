@@ -1,0 +1,39 @@
+name: Check taxi speeds
+on:
+  push:
+    paths: [".github/workflows/speed-probe.yml"]
+permissions:
+  contents: read
+jobs:
+  speeds:
+    # data.go.kr does not answer every GitHub machine, so try a few
+    strategy:
+      fail-fast: false
+      matrix: {attempt: [1, 2, 3]}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: curl -sS -m 25 -o /dev/null -w "%{http_code} in %{time_total}s\n" https://www.data.go.kr/data/15069020/fileData.do
+      - run: |
+          cat > probe.py <<'P'
+          import collections, csv, gzip, io, zipfile
+          from buildings.sources import portal_file, decode
+          name, raw = portal_file("15069020")
+          z = zipfile.ZipFile(io.BytesIO(raw)) if raw[:2] == b"PK" else None
+          for info in z.infolist() if z else []: print(info.filename, info.file_size)
+          big = max(z.infolist(), key=lambda i: i.file_size) if z else None
+          stream = z.open(big) if z else io.BytesIO(raw)
+          head = stream.peek(4)[:4] if hasattr(stream, "peek") else raw[:4]
+          text = io.TextIOWrapper(stream, encoding="utf-8-sig" if head[:3] == b"\xef\xbb\xbf" else "cp949", newline="")
+          rows, seen = csv.reader(text), collections.Counter()
+          with gzip.open("speeds.csv.gz", "wt", encoding="utf-8") as out:
+              w = csv.writer(out); w.writerow(next(rows))
+              for r in rows:
+                  seen[r[0][:4]] += 1
+                  if r[0].startswith("서울") : w.writerow(r)
+          print(seen.most_common(20))
+          P
+          python3 probe.py; ls -l speeds.csv.gz
+      - uses: actions/upload-artifact@v4
+        with: {name: "speeds-${{ matrix.attempt }}", path: speeds.csv.gz}

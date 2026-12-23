@@ -47,9 +47,19 @@ LINE_OF_SECTION = {section: line for line, sections in SECTIONS.items() for sect
 # One station with two names, and stations renamed since the coordinate file was made.
 SAME_STATION = {
     "총신대입구": "총신대입구(이수)", "이수": "총신대입구(이수)",
-    "서울": "서울역", "신인천": "인천", "신판교": "판교",  # as the national timetable writes them
 }
-FORMER_NAMES = {"자양": "뚝섬유원지", "평택지제": "지제"}
+# Shortened names in the national timetable, worked out from the stations on either side.
+SHORT_NAMES = {
+    "서울": "서울역", "신인천": "인천", "신판교": "판교", "신이매": "이매", "경광주": "경기광주",
+    "도예촌": "신둔도예촌", "세종릉": "세종대왕릉", "항공대": "한국항공대", "디엠시": "디지털미디어시티",
+    "1양원": "양원", "1양정": "양정", "효창공": "효창공원앞", "홍대입": "홍대입구", "평내호": "평내호평",
+    "신김포": "김포공항", "부천종": "부천종합운동장", "신소사": "소사", "시흥대": "시흥대야",
+    "신신천": "신천", "신신현": "신현", "시흥청": "시흥시청", "시흥능": "시흥능곡", "신초지": "초지",
+    "센럴파크": "센트럴파크", "대모산": "대모산입구", "강남구": "강남구청", "로데오": "압구정로데오",
+    "매탄권": "매탄권선", "수원시": "수원시청", "신수원": "수원", "신길온": "신길온천",
+    "소래포": "소래포구", "인천논": "인천논현", "남동인": "남동인더스파크",
+}
+FORMER_NAMES = {"자양": "뚝섬유원지", "평택지제": "지제", "시우": "원곡", "한국항공대": "화전"}
 # Different stations that share a name. The key is the less central one.
 SPLIT = {("양평", "경의중앙선"): "양평(경의중앙선)", ("신촌", "경의중앙선"): "신촌(경의중앙선)"}
 
@@ -71,7 +81,7 @@ def plain(name):
 
 
 def station_name(name, line):
-    name = plain(name)
+    name = SHORT_NAMES.get(plain(name), plain(name))
     name = SPLIT.get((name, line)) or SAME_STATION.get(name, name)
     return name if name.endswith("역") else name + "역"
 
