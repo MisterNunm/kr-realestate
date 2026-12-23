@@ -29,7 +29,7 @@ export function make(out, { enriched = true } = {}) {
       return {
         id: `${r.code}-${i}`, type: 'apt', name: `테스트단지 ${r.name[2]}${i + 1}`, dong: `시험${(i % 4) + 1}동`, jibun: `${i + 1}`,
         lat: known ? r.center[0] + (rnd() - 0.5) * 0.03 : null, lng: known ? r.center[1] + (rnd() - 0.5) * 0.04 : null,
-        built: int(1985, 2024), areas, ...(known && { supply: areas.map((m) => +(m * 1.32).toFixed(2)) }),
+        built: int(1985, 2024), areas, ...(known && i % 3 === 0 && { approx: true }), ...(known && { supply: areas.map((m) => +(m * 1.32).toFixed(2)) }),
         parking: known ? { total: int(200, 900), above: null, below: int(100, 200), units: int(200, 700), source: '시험 자료' } : null,
         school: known ? { names: i % 7 ? ['시험초등학교'] : ['시험초등학교', '예시초등학교'], basis: '시험 자료' } : null,
         commute: known ? { stations: [[3 + (i % 3), int(3, 15)], [3 + ((i + 1) % 3), int(10, 25)]],
