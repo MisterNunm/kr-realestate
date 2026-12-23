@@ -1,7 +1,7 @@
 import { $, h } from './dom.js';
 import { loadComplexes, loadIndex, loadRail, loadSummary, MissingFile } from './data.js';
 import { AREAS, DEFAULTS, findStation, fromHash, hasTransit, KEY_STATIONS, search, toHash, tripTime } from './filter.js';
-import { areaShort, count, money, nameOf, supplyName, TYPE_NAMES } from './format.js';
+import { areaShort, count, households, money, nameOf, perUnit, supplyName, TYPE_NAMES } from './format.js';
 import { createMap } from './map.js';
 import { openDetail, setupDetail } from './detail.js';
 import { createTargets } from './targets.js';
@@ -43,9 +43,9 @@ function syncForm() {
   state.dong = options(field.dong, dongs.map((x) => [x, x]), state.region ? '전체' : '구 먼저 선택', state.dong);
   field.dong.disabled = !state.region;
   field.area.value = state.area || '';
-  for (const k of ['deal', 'q', 'min', 'max', 'rentMax', 'area', 'built', 'parking', 'dest', 'mins']) field[k].value = state[k];
+  for (const k of ['deal', 'q', 'min', 'max', 'rentMax', 'area', 'built', 'units', 'parking', 'dest', 'mins']) field[k].value = state[k];
   sort.value = state.sort;
-  const extra = ['area', 'built', 'parking', 'dest', 'mins'].filter((k) => state[k] !== DEFAULTS[k]).length;
+  const extra = ['area', 'built', 'units', 'parking', 'dest', 'mins'].filter((k) => state[k] !== DEFAULTS[k]).length;
   $('extra').textContent = `${form.classList.contains('open') ? '조건 접기' : '조건 더 보기'}${extra ? ` (${extra}개 적용)` : ''}`;
   $('f-rent').hidden = state.deal !== 'wolse';
   $('price-label').textContent = state.deal === 'trade' ? '최근 거래가 (억원)' : '최근 보증금 (억원)';
@@ -106,32 +106,41 @@ async function readyRail() {
 /** A filter stays off until the data behind it exists, so it can never silently hide everything. */
 async function syncAvailability(scope) {
   const all = scope.flatMap((r) => complexes().get(r.code));
-  const hasParking = all.some((c) => c.parking?.total != null && c.parking.units > 0);
   const hasCommute = all.some(hasTransit);
   // The station table is large, so it loads only once someone uses the commute filter.
   let railFailed = false;
   if (hasCommute && state.dest) await readyRail().catch(() => { railFailed = true; });
   const commuteReady = hasCommute && !railFailed;
-  field.parking.disabled = !hasParking;
   field.dest.disabled = field.mins.disabled = !commuteReady;
-  if (!hasParking) field.parking.value = state.parking = '';
   if (!commuteReady) { field.dest.value = state.dest = ''; field.mins.value = state.mins = ''; }
-  const withParking = all.filter((c) => c.parking?.total != null && c.parking.units > 0).length;
   const withCommute = all.filter(hasTransit).length;
-  const waiting = [!hasParking && '주차', !hasCommute && '통근 시간'].filter(Boolean);
   const notes = [];
-  if (waiting.length) notes.push(`${waiting.join(', ')} 자료는 아직 준비 중이라 필터를 쓸 수 없습니다.`);
+  if (!hasCommute) notes.push(`통근 시간 자료는 아직 준비 중이라 필터를 쓸 수 없습니다.`);
   const partial = (label, n) => {
     if (n < all.length) notes.push(`${label} 자료가 있는 ${count(n)}개 단지에서만 찾습니다 (전체 ${count(all.length)}개).`);
   };
   if (railFailed) notes.push('통근 시간 자료를 불러오지 못해 필터를 껐습니다. 새로 고쳐 주세요.');
-  if (state.parking) partial('주차', withParking);
   if (commuteReady && state.dest && state.mins) partial('위치', withCommute);
   if (commuteReady && state.dest && findStation(rail, state.dest) < 0) notes.push(`"${state.dest}" 역을 찾을 수 없습니다. 목록에서 골라 주세요.`);
   else if (commuteReady && !!state.dest !== !!state.mins) notes.push('통근 필터는 도착역과 시간을 모두 골라야 적용됩니다.');
   else if (commuteReady && state.dest && rail.basis) notes.push(`통근 시간: ${rail.basis}`);
   $('pending').textContent = notes.join(' ');
   $('pending').hidden = !notes.length;
+}
+
+/** 세대수 when known. With a filter on 세대수 or 주차, also what is missing. */
+function home(c) {
+  const units = households(c)?.total;
+  const cars = perUnit(c.parking);
+  return [units ? `${count(units)}세대` : state.units && '세대수 정보 없음',
+    state.parking && (cars == null ? '주차 정보 없음' : `세대당 ${cars.toFixed(2)}대`)].filter(Boolean).join(' / ');
+}
+
+function drawBlank() {
+  const what = [state.units && '세대수', state.parking && '주차'].filter(Boolean).join('나 ');
+  $('blank').hidden = !hits.blank;
+  $('blank').replaceChildren(`${what} 정보가 없는 단지 ${count(hits.blank)}개를 ${state.blank ? '함께 보여 줍니다' : '뺐습니다'}. `,
+    h('button', { type: 'button', onclick: () => { state.blank = state.blank ? '' : '1'; refresh(); } }, state.blank ? '빼고 보기' : '함께 보기'));
 }
 
 function item(x) {
@@ -142,12 +151,13 @@ function item(x) {
   const others = x.rows.length > 1 ? ` 외 ${x.rows.length - 1}개 면적` : '';
   return h('li', {}, h('button', { type: 'button', onclick: () => show(x.key, t.a), onmouseenter: () => map?.highlight(x.key, true), onmouseleave: () => map?.highlight(x.key, false) },
     h('span', { class: 'name' }, nameOf(x.c)), h('span', { class: 'price' }, price),
-    h('span', { class: 'sub' }, [`${regionName(region)} ${x.c.dong}`, x.c.built && `${x.c.built}년`, x.trip && `${rail.stations[findStation(rail, state.dest)].name} ${tripTime(x.trip)}`].filter(Boolean).join(' / ')),
+    h('span', { class: 'sub' }, [`${regionName(region)} ${x.c.dong}`, x.c.built && `${x.c.built}년`, home(x.c), x.trip && `${rail.stations[findStation(rail, state.dest)].name} ${tripTime(x.trip)}`].filter(Boolean).join(' / ')),
     h('span', { class: 'sub' }, `전용 ${areaShort(t.m2)}${size ? ` (${size})` : ''}${others}, ${t.date}`)));
 }
 
 function draw() {
   $('status').textContent = `${count(hits.length)}개 단지`;
+  drawBlank();
   $('list').replaceChildren(...(hits.length ? hits.slice(0, limit).map(item) : [h('li', { class: 'empty' }, '조건에 맞는 단지가 없습니다. 조건을 줄여 보세요.')]));
   $('more').hidden = hits.length <= limit;
   // Without coordinates a map has nothing to say, so the list takes the full width.

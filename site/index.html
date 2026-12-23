@@ -78,6 +78,10 @@
     <option value="">전체</option><option value="2020">2020년 이후</option><option value="2015">2015년 이후</option>
     <option value="2010">2010년 이후</option><option value="2000">2000년 이후</option><option value="1990">1990년 이후</option>
   </select></label>
+  <label class="extra">세대수<select name="units">
+    <option value="">전체</option><option value="100">100세대 이상</option><option value="300">300세대 이상</option>
+    <option value="500">500세대 이상</option><option value="1000">1,000세대 이상</option>
+  </select></label>
   <label class="extra">주차 (세대당)<select name="parking">
     <option value="">전체</option><option value="0.5">0.5대 이상</option><option value="1">1대 이상</option>
     <option value="1.2">1.2대 이상</option><option value="1.5">1.5대 이상</option>
@@ -92,6 +96,7 @@
   <button type="reset">초기화</button>
 </form>
 <p id="pending" class="pending" hidden></p>
+<p id="blank" class="pending" hidden></p>
 
 <main id="main">
   <section class="results" aria-label="검색 결과">
