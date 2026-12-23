@@ -19,6 +19,7 @@ def smoke(client, today):
     month = min(recent_months(today, 3))
     ok = True
     for kind in SERVICES:
+        needed = kind[0] == "apt"  # 오피스텔 and 빌라 may still wait for their approval
         try:
             total, items = client.page(kind, "11680", month, 1)
             print(f"{'/'.join(kind)} 강남구 {month}: total {total}, {len(items)} rows in one page")
@@ -26,7 +27,7 @@ def smoke(client, today):
             print("  rows:", len(client.month(kind, "11680", month)), "after all pages")
             print("  example:", items[0] if items else None)
         except ApiError as error:
-            ok = ok and isinstance(error, QuotaExceeded)  # the key works, tomorrow continues
+            ok = ok and (not needed or isinstance(error, QuotaExceeded))
             print(f"{'/'.join(kind)}: {error}")
     return ok
 

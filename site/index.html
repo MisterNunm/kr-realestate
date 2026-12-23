@@ -38,21 +38,22 @@
     <span><input name="min" type="number" min="0" step="0.5" placeholder="최소" aria-label="최소 금액, 억원"> ~ <input name="max" type="number" min="0" step="0.5" placeholder="최대" aria-label="최대 금액, 억원"></span>
   </div>
   <label id="f-rent" hidden>월세 최대 (만원)<input name="rentMax" type="number" min="0" step="10" placeholder="제한 없음"></label>
-  <label>전용면적<select name="area"></select></label>
-  <label>준공<select name="built">
+  <label class="extra">전용면적<select name="area"></select></label>
+  <label class="extra">준공<select name="built">
     <option value="">전체</option><option value="2020">2020년 이후</option><option value="2015">2015년 이후</option>
     <option value="2010">2010년 이후</option><option value="2000">2000년 이후</option><option value="1990">1990년 이후</option>
   </select></label>
-  <label>주차 (세대당)<select name="parking">
+  <label class="extra">주차 (세대당)<select name="parking">
     <option value="">전체</option><option value="0.5">0.5대 이상</option><option value="1">1대 이상</option>
     <option value="1.2">1.2대 이상</option><option value="1.5">1.5대 이상</option>
   </select></label>
-  <label>통근 도착역<input name="dest" list="stations" placeholder="역 이름"></label>
+  <label class="extra">통근 도착역<input name="dest" list="stations" placeholder="역 이름"></label>
   <datalist id="stations"><option value="삼성역"><option value="강남역"><option value="종각역"></datalist>
-  <label>통근 시간<select name="mins">
+  <label class="extra">통근 시간<select name="mins">
     <option value="">전체</option><option value="20">20분 이내</option><option value="30">30분 이내</option>
     <option value="45">45분 이내</option><option value="60">60분 이내</option><option value="90">90분 이내</option>
   </select></label>
+  <button type="button" id="extra" class="mobile-only" aria-expanded="false" aria-controls="filters">조건 더 보기</button>
   <button type="reset">초기화</button>
 </form>
 <p id="pending" class="pending" hidden></p>

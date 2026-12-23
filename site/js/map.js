@@ -1,6 +1,6 @@
 import * as L from '../vendor/leaflet/leaflet-src.esm.js';
 import { h } from './dom.js';
-import { count, money, moneyShort } from './format.js';
+import { count, money, moneyShort, nameOf } from './format.js';
 
 const DETAIL_ZOOM = 14; // below this, one marker per 시군구
 const MAX_PINS = 250;
@@ -61,7 +61,7 @@ export function createMap(el, note, { onOpen, onRegion }) {
         // Where labels would cover each other, the later ones become dots until the map is zoomed in.
         const free = claim(taken, map.latLngToLayerPoint(at), label.length * 8 + 16);
         if (!free) dots++;
-        pins.set(x.key, pin(at, free ? label : '', `${x.c.name} ${money(x.top.price)}`, free ? 'price' : 'dot', () => onOpen(x.key)));
+        pins.set(x.key, pin(at, free ? label : '', `${nameOf(x.c)} ${money(x.top.price)}`, free ? 'price' : 'dot', () => onOpen(x.key)));
       }
       if (dots) notes.push('점은 겹쳐서 가격을 줄인 단지입니다. 확대하면 가격이 보입니다');
       if (seen.length > MAX_PINS) notes.push(`${count(seen.length)}개 중 ${MAX_PINS}개 표시, 확대하면 더 보입니다`);

@@ -10,12 +10,14 @@ import shutil
 import statistics
 import sys
 
+from .api import NAME_FIELD
 from .collect import START_YEAR, months_of
 from .regions import SIDO
 
-# AWS Amplify allows 10,000 files and 1 GB per build. Leave room for the page.
+# GitHub Pages allows 1 GB. Leave room for the page.
 MAX_FILES, MAX_BYTES = 9_000, 900_000_000
 CANCELLED, DIRECT, RENEWED = 1, 2, 4
+ID_MARK = {"apt": "x", "offi": "o", "villa": "v"}
 SUMMARY_COLS = [
     "region", "b", "a",
     "trade_last", "trade_last_date", "trade_med12", "trade_n12",
@@ -25,7 +27,7 @@ SUMMARY_COLS = [
 ]
 
 USED = (
-    "aptSeq", "umdNm", "jibun", "aptNm", "buildYear", "excluUseAr", "floor",
+    "aptSeq", "umdNm", "jibun", "buildYear", "excluUseAr", "floor",
     "dealYear", "dealMonth", "dealDay", "dealAmount", "cdealType", "dealingGbn",
     "deposit", "monthlyRent", "contractType",
 )
@@ -39,14 +41,15 @@ def number(text):
     return int(text) if text else None
 
 
-def slim(item):
+def slim(kind, item):
     """Drop unused fields and share repeated text. 서울 alone has millions of rows."""
-    return {field: sys.intern(item[field]) for field in USED if field in item}
+    return {"name": sys.intern(item[NAME_FIELD[kind]]),
+            **{field: sys.intern(item[field]) for field in USED if field in item}}
 
 
 def place(item):
     """What identifies a building when there is no 단지일련번호 (aptSeq)."""
-    return item["umdNm"], item.get("jibun", ""), re.sub(r"\s+", "", item["aptNm"])
+    return item["umdNm"], item.get("jibun", ""), re.sub(r"\s+", "", item["name"])
 
 
 def to_deal(item, building):
@@ -69,10 +72,10 @@ def to_deal(item, building):
     )
 
 
-def identify(region, trades, rents):
+def identify(kind, region, trades, rents):
     """Return one building id per row, for trades and for rents.
 
-    A rent without aptSeq is matched to trades by 동, 지번 and name,
+    Only 아파트 has aptSeq. A rent without it is matched to trades by 동, 지번 and name,
     then by 지번 and build year if only one building there fits.
     """
     by_place = collections.defaultdict(collections.Counter)
@@ -92,7 +95,7 @@ def identify(region, trades, rents):
         lot = by_lot.get((item["umdNm"], item.get("jibun", ""), item.get("buildYear", "")), ())
         if len(lot) == 1:
             return next(iter(lot))
-        return f"{region}-x" + hashlib.sha1("|".join(key).encode()).hexdigest()[:10]
+        return f"{region}-{ID_MARK[kind]}" + hashlib.sha1("|".join(key).encode()).hexdigest()[:10]
 
     return [find(item) for item in trades], [find(item) for item in rents]
 
@@ -144,11 +147,15 @@ def year_before(day):
         return day.replace(year=day.year - 1, day=28)
 
 
+def complexes_file(out, kind, region):
+    return f"{out}/complexes/{region}.json" if kind == "apt" else f"{out}/complexes/{kind}/{region}.json"
+
+
 def build_region(kind, region, raw, months, since, out):
     """Write the files of one 시군구. Return its complexes, summary rows and stats."""
     trades = [item for month in months for item in raw["trade"][month]]
     rents = [item for month in months for item in raw["rent"][month]]
-    trade_ids, rent_ids = identify(region, trades, rents)
+    trade_ids, rent_ids = identify(kind, region, trades, rents)
 
     newest, areas, seen = {}, collections.defaultdict(set), collections.defaultdict(list)
     for deal_kind, items, ids in (("rent", rents, rent_ids), ("trade", trades, trade_ids)):
@@ -161,18 +168,18 @@ def build_region(kind, region, raw, months, since, out):
             if building not in newest or rank >= newest[building][0]:
                 newest[building] = (rank, item)
 
-    order = sorted(newest, key=lambda b: (newest[b][1]["umdNm"], newest[b][1]["aptNm"], b))
+    order = sorted(newest, key=lambda b: (newest[b][1]["umdNm"], newest[b][1]["name"], b))
     b_index = {building: i for i, building in enumerate(order)}
     a_lists = {building: sorted(areas[building]) for building in order}
     a_index = {b: {area: i for i, area in enumerate(a)} for b, a in a_lists.items()}
 
     complexes = [{
-        "id": b, "type": kind, "name": item["aptNm"], "dong": item["umdNm"],
+        "id": b, "type": kind, "name": item["name"] or None, "dong": item["umdNm"],
         "jibun": item.get("jibun") or None, "lat": None, "lng": None,
         "built": number(item.get("buildYear")), "areas": a_lists[b],
         "parking": None, "school": None, "commute": None, "road": None,
     } for b in order for item in [newest[b][1]]]
-    write(f"{out}/complexes/{region}.json", {"complexes": complexes})
+    write(complexes_file(out, kind, region), {"complexes": complexes})
 
     per_area = collections.defaultdict(list)
     for deal_kind in ("trade", "rent"):
@@ -201,28 +208,23 @@ def build_region(kind, region, raw, months, since, out):
     return rows, stats
 
 
-def build(store, out, now, kind="apt", log=print):
-    """Write all files. Return False if there is nothing to publish yet."""
-    today = now.date()
-    since = year_before(today)
-    target, out = out, out.rstrip("/") + ".new"
-    shutil.rmtree(out, ignore_errors=True)
-    regions, summary, coverage = [], [], {}
-
-    for sido, (sido_name, names) in SIDO.items():
+def build_kind(store, out, today, kind, log):
+    """Write all files of one type. Return its coverage per 시군구."""
+    since, coverage, everything = year_before(today), {}, []
+    for sido, (_, names) in SIDO.items():
         raw = {code: {"trade": {}, "rent": {}} for code in names}
         for deal_kind in ("trade", "rent"):
             for year in range(START_YEAR, today.year + 1):
                 for record in store.read((kind, deal_kind), sido, year):
                     if record["region"] in raw:
                         raw[record["region"]][deal_kind][record["month"]] = [
-                            slim(item) for item in record["items"]]
+                            slim(kind, item) for item in record["items"]]
+        summary = []
         for region, name in names.items():
-            regions.append({"code": region, "name": name, "sido": sido_name,
-                            "center": None, "merged": []})
             months = covered_months(raw[region], today)
             if not months:
-                write(f"{out}/complexes/{region}.json", {"complexes": []})
+                if kind == "apt":
+                    write(complexes_file(out, kind, region), {"complexes": []})
                 continue
             rows, stats = build_region(kind, region, raw.pop(region), months, since, out)
             summary += rows
@@ -231,15 +233,29 @@ def build(store, out, now, kind="apt", log=print):
                 "from": f"{first[:4]}-{first[4:]}", "to": f"{last[:4]}-{last[4:]}",
                 "trade": stats["trade"], "rent": stats["rent"],
             }
-            log(f"{name}: {coverage[region]}, {stats['rent_matched']} rents matched to a 매매 building")
+            log(f"{kind} {name}: {coverage[region]}, {stats['rent_matched']} rents matched to a 매매 building")
+        if summary:
+            write(f"{out}/summary/{kind}/{sido}.json", {"cols": SUMMARY_COLS, "rows": summary})
+            everything += summary
+    if coverage and kind == "apt":  # until the page reads the files per 시도
+        write(f"{out}/summary/{kind}.json", {"cols": SUMMARY_COLS, "rows": everything})
+    return coverage
 
+
+def build(store, out, now, log=print):
+    """Write all files. Return False if there is nothing to publish yet."""
+    target, out = out, out.rstrip("/") + ".new"
+    shutil.rmtree(out, ignore_errors=True)
+    coverage = {kind: build_kind(store, out, now.date(), kind, log) for kind in NAME_FIELD}
+    coverage = {kind: regions for kind, regions in coverage.items() if regions}
     if not coverage:
         shutil.rmtree(out, ignore_errors=True)
         return False
-    write(f"{out}/regions.json", {"regions": regions})
-    write(f"{out}/summary/{kind}.json", {"cols": SUMMARY_COLS, "rows": summary})
+    write(f"{out}/regions.json", {"regions": [
+        {"code": code, "name": name, "sido": sido_name, "center": None, "merged": []}
+        for sido_name, names in SIDO.values() for code, name in names.items()]})
     write(f"{out}/meta.json", {"built_at": now.isoformat(timespec="seconds"),
-                               "fixture": False, "coverage": {kind: coverage}})
+                               "fixture": False, "coverage": coverage})
     sizes = [os.path.getsize(os.path.join(d, f)) for d, _, files in os.walk(out) for f in files]
     log(f"{len(sizes)} files, {sum(sizes) / 1e6:.1f} MB, largest {max(sizes) / 1e6:.1f} MB")
     if len(sizes) > MAX_FILES or sum(sizes) > MAX_BYTES:

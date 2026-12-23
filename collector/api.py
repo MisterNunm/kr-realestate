@@ -11,13 +11,16 @@ BASE = "https://apis.data.go.kr/1613000"
 SERVICES = {
     ("apt", "trade"): "RTMSDataSvcAptTradeDev",
     ("apt", "rent"): "RTMSDataSvcAptRent",
+    ("offi", "trade"): "RTMSDataSvcOffiTrade",
+    ("offi", "rent"): "RTMSDataSvcOffiRent",
+    ("villa", "trade"): "RTMSDataSvcRHTrade",
+    ("villa", "rent"): "RTMSDataSvcRHRent",
 }
-# Fields the build step cannot work without.
+NAME_FIELD = {"apt": "aptNm", "offi": "offiNm", "villa": "mhouseNm"}
+# Fields the build step cannot work without, next to the name.
 REQUIRED = {
-    "trade": {"umdNm", "aptNm", "excluUseAr", "dealYear", "dealMonth", "dealDay",
-              "dealAmount", "cdealType", "aptSeq"},
-    "rent": {"umdNm", "aptNm", "excluUseAr", "dealYear", "dealMonth", "dealDay",
-             "deposit", "monthlyRent"},
+    "trade": {"umdNm", "excluUseAr", "dealYear", "dealMonth", "dealDay", "dealAmount", "cdealType"},
+    "rent": {"umdNm", "excluUseAr", "dealYear", "dealMonth", "dealDay", "deposit", "monthlyRent"},
 }
 PAGE_SIZE = 1000
 ATTEMPTS = 5
@@ -29,6 +32,10 @@ class ApiError(Exception):
 
 class QuotaExceeded(ApiError):
     """The daily call limit of this API is used up."""
+
+
+class NotApproved(ApiError):
+    """The key is not approved for this API, or not valid at all."""
 
 
 class GaveUp(ApiError):
@@ -60,6 +67,8 @@ def parse(body):
             raise QuotaExceeded(text)
         if code.zfill(2) in {"01", "04", "05", "23"}:
             raise Temporary(text)
+        if code.zfill(2) in {"20", "30"}:
+            raise NotApproved(text)
         raise ApiError(text)
     total = (root.findtext(".//totalCount") or "").strip()
     if not total.isdigit():
@@ -102,7 +111,7 @@ class Client:
                 for form in (self.key, urllib.parse.unquote(self.key)):
                     body = body.replace(form.encode(), b"[key]")
                 if status in (401, 403) and b"returnReasonCode" not in body:
-                    raise ApiError(f"HTTP {status}: is this API approved for the key?")
+                    raise NotApproved(f"HTTP {status}: is this API approved for the key?")
                 if status == 429 and b"returnReasonCode" not in body:
                     raise Temporary("HTTP 429")
                 if status >= 500:
@@ -133,6 +142,6 @@ class Client:
     @staticmethod
     def check_fields(kind, items):
         if items:
-            missing = REQUIRED[kind[1]] - set().union(*items)
+            missing = (REQUIRED[kind[1]] | {NAME_FIELD[kind[0]]}) - set().union(*items)
             if missing:
                 raise ApiError(f"{kind}: fields missing from the API: {sorted(missing)}")
