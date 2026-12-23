@@ -54,7 +54,7 @@ def look_up(client, records, folder, limit, minutes):
         # 단지 without 주차 first. The rest only gain the 지상/지하 split.
         codes = [r["kapt"] for r in sorted(ranked, key=lambda r: r["parking"] is not None) if r.get("kapt")]
         api.fill(f"{folder}/kapt.jsonl.gz", codes, lambda code: api.kapt_detail(client, code),
-                 limit, start + minutes * 60, workers=2, old=f"{folder}/kapt-11.jsonl.gz")
+                 limit, start + minutes * 60, workers=4, old=f"{folder}/kapt-11.jsonl.gz")
 
     def register():
         # Without K-apt first: for the others the K-apt lookup may already be enough.
@@ -122,22 +122,18 @@ def collect(path, limit, minutes):
         used = {r["kapt"] for r in records if r.get("kapt")}
         left = [i["kaptCode"] for v in lists.values() for i in v if i["kaptCode"] not in used]
         bases = api.fill(f"{folder}/kapt-base.jsonl.gz", left, lambda code: api.kapt_base(client, code),
-                         limit, time.monotonic() + minutes * 24, workers=2)
+                         limit, time.monotonic() + minutes * 6, workers=4)  # a tenth of the time
         print("K-apt by address:", dict(match.add_kapt_addresses(records, bases)))
 
     spots = places.Places.load(ADDRESS_POINTS, "위치정보요약DB")
     if spots:
         print("located by the address file:", spots.apply(records, USED))
-    zips = shapes.files(folder)
+    zips, rest = shapes.files(folder), records
     if zips:
-        name = " ".join(map(os.path.basename, zips))
-        points = f"{folder}/site-points.jsonl.gz"
-        sites = places.Places.load(points, name)
-        if not sites:
-            sites = shapes.site_centres(zips, records)
-            sites.save(points, name)
+        sites = shapes.site_centres(zips, records)
         check_places(records, "site", sites.find)
-        print("located by building shapes:", sites.apply(records, USED))
+        print("located by building shapes:", sites.apply(records, USED, replace=lambda old, new: True))
+        rest = [r for r in records if not sites.find(r)]
     info = sources.portal_info(sources.SHOPS)
     shops = places.Places.load(f"{folder}/shop-points.jsonl.gz", info[0])
     if not shops:  # a new file four times a year, and a slow download
@@ -147,9 +143,13 @@ def collect(path, limit, minutes):
         print(f"{info[0]}: {used} shops used")
     print("shop points:", len(shops.points))
     check_places(records, "shop", shops.find)
-    print("located by shops:", shops.apply(records, USED, "shop"))
+    # Some points of the Seoul list are wrong by up to 19 km. With a shape too, the shop agreed
+    # with the shape in 59 of 64 such cases, so a shop far from the list wins.
+    print("located by shops:", shops.apply(
+        rest, USED, "shop", lambda old, new: places.metres(old, new) > 500))
 
     zones = schools.Zones(file(sources.ZONE_FILE), sources.portal_standard(sources.LINK_TABLE))
+    check_schools(records, shops, zones)
     for record in records:
         if record["lat"]:
             record["school"] = zones.at(record["lat"], record["lng"], margin(record))
@@ -176,11 +176,12 @@ def locate(path, files):
 def margin(record):
     """Metres around a point in which the 통학구역 must not change, or the school stays empty.
 
-    90% of the shop points are closer than this to the Seoul list, for that size of 단지.
+    On 5,583 단지 of the Seoul list a shop point gave the school of the official point in
+    99.2% of cases under 300 세대 and in 97.6% above, there with 25 m. More metres
+    empty many schools and correct few.
     """
-    if record["point"] != "shop":
-        return 0
-    return 200 if record["type"] == "apt" and (record["units"] or 300) >= 300 else 100
+    large = record["type"] == "apt" and (record["units"] or 300) >= 300
+    return 25 if record["point"] == "shop" and large else 0
 
 
 def check_places(records, name, find):
@@ -195,6 +196,21 @@ def check_places(records, name, find):
         far.sort()
         print(f"{name} points against the Seoul list: {len(far)} 단지, half within {far[len(far) // 2]:.0f} m,",
               f"90% within {far[len(far) * 9 // 10]:.0f} m, {sum(d > 500 for d in far)} over 500 m")
+
+
+def check_schools(records, shops, zones):
+    """How often does a shop point give the school of the official point, for each margin?"""
+    for large in (False, True):
+        pairs = [(zones.at(r["lat"], r["lng"]), shops.find(r)) for r in records
+                 if r["lat"] and r["point"] == "official" and ((r["units"] or 0) >= 300) == large]
+        pairs = [(school, point) for school, point in pairs if school and point]
+        for metres in (0, 25, 50, 75, 100, 150, 200):
+            given = [(school, zones.at(*point, metres)) for school, point in pairs]
+            given = [(a, b) for a, b in given if b]
+            if given:
+                print(f"school from a shop point, {'300+' if large else 'under 300'} 세대, margin {metres} m:",
+                      f"{len(given) / len(pairs):.1%} given, {sum(a == b for a, b in given) / len(given):.2%} right,",
+                      f"{len(pairs)} 단지")
 
 
 def main():

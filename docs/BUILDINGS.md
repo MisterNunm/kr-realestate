@@ -14,7 +14,7 @@
 | 주차 with 지상/지하 | K-apt [단지 목록](https://www.data.go.kr/data/15057332/openapi.do) and [기본 정보](https://www.data.go.kr/data/15058453/openapi.do) APIs | `DATA_GO_KR_KEY` |
 | 주차 of other 아파트, 공급면적 | [건축물대장 API](https://www.data.go.kr/data/15134735/openapi.do) | `DATA_GO_KR_KEY` |
 
-K-apt's own Excel file is not used, because the site refuses automated downloads. K-apt answers with error 04 when it is called too fast, so it gets two calls at a time.
+K-apt's own Excel file is not used, because the site refuses automated downloads. K-apt answers with error 04 when it is called too fast (seen with eight calls at a time), so it gets four.
 
 ## The workflow
 
@@ -22,7 +22,7 @@ K-apt's own Excel file is not used, because the site refuses automated downloads
 
 ## No estimates
 
-The page is used to decide on buying a home, so a missing value stays empty. A coordinate is either from an official list (`point: "official"`) or the registered point of a shop at the 단지's own address (`point: "shop"`).
+The page is used to decide on buying a home, so a missing value stays empty. The building shapes come first, because the Seoul list has wrong points for some 단지 (잠실엘스 is 641 m off, 도림청구 19 km). A shop point more than 500 m from a point of the list replaces it. A coordinate is either from an official source (`point: "official"`) or the registered point of a shop at the 단지's own address (`point: "shop"`).
 
 The [GIS건물통합정보](https://www.data.go.kr/data/15083092/fileData.do) of 국토교통부 has the official shape of every building with its lot number (공공누리 type 1: name the source). V-World gives it out after a free personal login:
 
@@ -30,7 +30,7 @@ The [GIS건물통합정보](https://www.data.go.kr/data/15083092/fileData.do) of
 2. Add them to the [raw-data release](https://github.com/MisterNunm/kr-realestate/releases/edit/raw-data).
 3. Start "Collect 단지 정보" under Actions, or wait for the next night. Each 단지 then gets the centre of its homes as an official point.
 
-The reader follows the published column list and is not yet tested with a real file.
+Tested with the files of 2026-12-09. Against the points known before, half of the centres are within 4 to 24 m in 서울. The file still has the old lot numbers for some new 단지, which then keep a shop point or stay empty.
 
 The 도로명주소 coordinate file and API would be exact, but they are only for businesses. If the file ever becomes available, `python -m buildings locate FILE...` keeps only the coordinates of our 단지 in `buildings/address-points.jsonl.gz`. Commit that file, never the source file.
 
@@ -57,5 +57,5 @@ The 도로명주소 coordinate file and API would be exact, but they are only fo
 
 ## Known limits
 
-- A shop can stand at the edge of a large 단지. Compared with the Seoul list, half of the shop points are within 52 m and 90% within 174 m. With a shop point, the school is only given if the 통학구역 stays the same 100 m around it, or 200 m for 단지 with 300 or more 세대.
+- A shop can stand at the edge of a large 단지. Compared with the Seoul list, half of the shop points are within 52 m and 90% within 174 m. On 5,583 단지 with an official point, the shop point gave the same school in 99.2% of cases under 300 세대 and in 97.6% above.
 - 공급면적 stays empty where the register mixes shared area into the private area (for example 은마, "아파트(일부공유면적포함)") or where the result falls outside a 전용률 of 60-88%.

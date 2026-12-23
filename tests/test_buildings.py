@@ -155,6 +155,16 @@ class Shapes(unittest.TestCase):
         self.assertAlmostEqual(records[0]["lng"], lng, 5)
 
 
+class Points(unittest.TestCase):
+    def test_a_wrong_point_is_replaced(self):
+        spots = places.Places()
+        spots.add(("11590", "가상동", "1"), 37.5, 127.0)
+        records = [{"region": "11590", "dong": "가상동", "jibun": "1", "road": None, "type": "apt",
+                    "lat": lat, "lng": 127.0, "point": "official"} for lat in (37.501, 37.6)]
+        spots.apply(records, source="shop", replace=lambda old, new: places.metres(old, new) > 500)
+        self.assertEqual([(r["lat"], r["point"]) for r in records], [(37.501, "official"), (37.5, "shop")])
+
+
 class Deals(unittest.TestCase):
     def test_new_apartments(self):
         known = match.from_id_file([id_row("a", "서울특별시 동작구 가상동 1", "하나아파트", "가상로 1")], {"11"})

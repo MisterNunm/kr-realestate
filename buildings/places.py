@@ -63,12 +63,14 @@ class Places:
         wanted = {(group(r["region"]), "road", r["road"]) for r in records if r["road"]}
         self.points = {key: point for key, point in self.points.items() if key in wanted}
 
-    def apply(self, records, only=("apt",), source="official"):
+    def apply(self, records, only=("apt",), source="official", replace=lambda old, new: False):
+        """Fill missing points. `replace` decides whether a new point beats an old one."""
         found = collections.Counter()
         for record in records:
-            if not record["lat"] and record["type"] in only:
+            if record["type"] in only:
                 point = self.find(record)
-                if point:
+                old = (record["lat"], record["lng"]) if record["lat"] else None
+                if point and (not old or replace(old, point)):
                     record["lat"], record["lng"] = point
                     record["point"] = source
                     found[record["region"][:2]] += 1
