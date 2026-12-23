@@ -1,7 +1,7 @@
 import { $, h } from './dom.js';
 import { loadComplexes, loadIndex, loadRail, loadSummary, MissingFile } from './data.js';
-import { AREAS, DEFAULTS, findStation, fromHash, KEY_STATIONS, search, toHash } from './filter.js';
-import { areaShort, count, money, TYPE_NAMES } from './format.js';
+import { AREAS, DEFAULTS, findStation, fromHash, hasTransit, KEY_STATIONS, search, toHash } from './filter.js';
+import { areaShort, count, money, nameOf, supplyName, TYPE_NAMES } from './format.js';
 import { createMap } from './map.js';
 import { openDetail, setupDetail } from './detail.js';
 
@@ -9,7 +9,9 @@ const PAGE = 60;
 const form = $('filters');
 const field = form.elements;
 const sort = $('sort');
-const complexes = new Map(); // 시군구 code -> buildings
+// 주택 유형 -> 시군구 code -> buildings
+const loaded = Object.fromEntries(Object.keys(TYPE_NAMES).map((t) => [t, new Map()]));
+const complexes = () => loaded[state.type];
 let meta, regions, state, open, hits = [], limit = PAGE, map, summary = [], rail = null, run = 0, focused = '';
 
 const covered = () => regions.filter((r) => meta.coverage[state.type]?.[r.code]);
@@ -33,14 +35,16 @@ function syncForm() {
   state.sido = options(field.sido, sidos.map((x) => [x, x]), '전체', state.sido);
   const inSido = covered().filter((r) => !state.sido || r.sido === state.sido).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   state.region = options(field.region, inSido.map((r) => [r.code, regionName(r)]), '전체', state.region);
-  const dongs = [...new Set((complexes.get(state.region) ?? []).map((c) => c.dong))].sort((a, b) => a.localeCompare(b, 'ko'));
+  const dongs = [...new Set((complexes().get(state.region) ?? []).map((c) => c.dong))].sort((a, b) => a.localeCompare(b, 'ko'));
   // Until the 구 has loaded, keep a 동 that came from a shared link.
-  if (state.region && !complexes.has(state.region) && state.dong) dongs.push(state.dong);
+  if (state.region && !complexes().has(state.region) && state.dong) dongs.push(state.dong);
   state.dong = options(field.dong, dongs.map((x) => [x, x]), state.region ? '전체' : '구 먼저 선택', state.dong);
   field.dong.disabled = !state.region;
   field.area.value = state.area || '';
   for (const k of ['deal', 'q', 'min', 'max', 'rentMax', 'area', 'built', 'parking', 'dest', 'mins']) field[k].value = state[k];
   sort.value = state.sort;
+  const extra = ['area', 'built', 'parking', 'dest', 'mins'].filter((k) => state[k] !== DEFAULTS[k]).length;
+  $('extra').textContent = `${form.classList.contains('open') ? '조건 접기' : '조건 더 보기'}${extra ? ` (${extra}개 적용)` : ''}`;
   $('f-rent').hidden = state.deal !== 'wolse';
   $('price-label').textContent = state.deal === 'trade' ? '최근 거래가 (억원)' : '최근 보증금 (억원)';
 }
@@ -55,11 +59,12 @@ async function refresh() {
   syncForm();
   const scope = inScope();
   try {
-    const todo = scope.filter((r) => !complexes.has(r.code));
+    const { type } = state;
+    const todo = scope.filter((r) => !loaded[type].has(r.code));
     if (todo.length) $('status').textContent = '불러오는 중';
     const [rows] = await Promise.all([
-      loadSummary(state.type),
-      pool(todo, 8, async (r) => complexes.set(r.code, await loadComplexes(r.code))),
+      loadSummary(type, scope.map((r) => r.code)),
+      pool(todo, 8, async (r) => loaded[type].set(r.code, await loadComplexes(type, r.code))),
     ]);
     if (id !== run) return;
     summary = rows;
@@ -70,7 +75,7 @@ async function refresh() {
   syncForm();
   await syncAvailability(scope);
   if (id !== run) return;
-  const visible = new Map(scope.map((r) => [r.code, complexes.get(r.code)]));
+  const visible = new Map(scope.map((r) => [r.code, complexes().get(r.code)]));
   hits = search(summary, visible, state, rail);
   limit = PAGE;
   draw();
@@ -87,9 +92,9 @@ async function readyRail() {
 
 /** A filter stays off until the data behind it exists, so it can never silently hide everything. */
 async function syncAvailability(scope) {
-  const all = scope.flatMap((r) => complexes.get(r.code));
+  const all = scope.flatMap((r) => complexes().get(r.code));
   const hasParking = all.some((c) => c.parking?.total != null && c.parking.units > 0);
-  const hasCommute = all.some((c) => c.commute?.stations?.length);
+  const hasCommute = all.some(hasTransit);
   // The station table is large, so it loads only once someone uses the commute filter.
   let railFailed = false;
   if (hasCommute && state.dest) await readyRail().catch(() => { railFailed = true; });
@@ -99,7 +104,7 @@ async function syncAvailability(scope) {
   if (!hasParking) field.parking.value = state.parking = '';
   if (!commuteReady) { field.dest.value = state.dest = ''; field.mins.value = state.mins = ''; }
   const withParking = all.filter((c) => c.parking?.total != null && c.parking.units > 0).length;
-  const withCommute = all.filter((c) => c.commute?.stations?.length).length;
+  const withCommute = all.filter(hasTransit).length;
   const waiting = [!hasParking && '주차', !hasCommute && '통근 시간'].filter(Boolean);
   const notes = [];
   if (waiting.length) notes.push(`${waiting.join(', ')} 자료는 아직 준비 중이라 필터를 쓸 수 없습니다.`);
@@ -120,11 +125,12 @@ function item(x) {
   const t = x.top;
   const price = state.deal === 'wolse' ? `${money(t.price)} / ${count(t.wolse_last_rent)}만` : money(t.price);
   const region = regions.find((r) => r.code === x.region);
+  const size = supplyName(x.c.supply?.[t.a]);
   const others = x.rows.length > 1 ? ` 외 ${x.rows.length - 1}개 면적` : '';
   return h('li', {}, h('button', { type: 'button', onclick: () => show(x.key, t.a), onmouseenter: () => map?.highlight(x.key, true), onmouseleave: () => map?.highlight(x.key, false) },
-    h('span', { class: 'name' }, x.c.name), h('span', { class: 'price' }, price),
+    h('span', { class: 'name' }, nameOf(x.c)), h('span', { class: 'price' }, price),
     h('span', { class: 'sub' }, [`${regionName(region)} ${x.c.dong}`, x.c.built && `${x.c.built}년`].filter(Boolean).join(' / ')),
-    h('span', { class: 'sub' }, `전용 ${areaShort(t.m2)}${others}, ${t.date}`)));
+    h('span', { class: 'sub' }, `전용 ${areaShort(t.m2)}${size ? ` (${size})` : ''}${others}, ${t.date}`)));
 }
 
 function draw() {
@@ -132,7 +138,7 @@ function draw() {
   $('list').replaceChildren(...(hits.length ? hits.slice(0, limit).map(item) : [h('li', { class: 'empty' }, '조건에 맞는 단지가 없습니다. 조건을 줄여 보세요.')]));
   $('more').hidden = hits.length <= limit;
   // Without coordinates a map has nothing to say, so the list takes the full width.
-  const placed = inScope().some((r) => complexes.get(r.code).some((c) => c.lat != null));
+  const placed = inScope().some((r) => complexes().get(r.code).some((c) => c.lat != null));
   $('main').classList.toggle('with-map', placed);
   $('mapwrap').hidden = $('view').hidden = !placed;
   if (!placed) return $('main').classList.remove('show-map');
@@ -150,6 +156,12 @@ function saveHash() {
   history.replaceState(null, '', `#${toHash(state, open)}`);
 }
 
+async function ensure(code) {
+  const map = complexes();
+  if (!map.has(code)) map.set(code, await loadComplexes(state.type, code));
+  return map.get(code);
+}
+
 async function show(key, areaIndex) {
   const [code, b] = key.split('/');
   const region = regions.find((r) => r.code === code);
@@ -157,8 +169,7 @@ async function show(key, areaIndex) {
   if (!region || !coverage) return;
   let c;
   try {
-    if (!complexes.has(code)) complexes.set(code, await loadComplexes(code));
-    c = complexes.get(code)[b];
+    c = (await ensure(code))[b];
   } catch { return fail('단지 자료를 불러오지 못했습니다. ', true); }
   if (!c) return;
   // Positions change between builds, so links carry the building's own id.
@@ -172,8 +183,7 @@ async function showLinked(link) {
   const at = link.indexOf('/');
   const code = link.slice(0, at);
   if (!meta.coverage[state.type]?.[code]) return;
-  if (!complexes.has(code)) complexes.set(code, await loadComplexes(code));
-  const b = complexes.get(code).findIndex((c) => c.id === link.slice(at + 1));
+  const b = (await ensure(code)).findIndex((c) => c.id === link.slice(at + 1));
   if (b >= 0) show(`${code}/${b}`);
 }
 
@@ -197,6 +207,10 @@ form.addEventListener('input', (e) => {
 });
 form.addEventListener('submit', (e) => { e.preventDefault(); readForm(); refresh(); });
 form.addEventListener('reset', (e) => { e.preventDefault(); clearTimeout(timer); state = { ...DEFAULTS }; refresh(); });
+$('extra').addEventListener('click', () => {
+  $('extra').setAttribute('aria-expanded', form.classList.toggle('open'));
+  syncForm();
+});
 sort.addEventListener('change', () => { state.sort = sort.value; refresh(); });
 $('more').addEventListener('click', () => { limit += PAGE; draw(); });
 $('view').addEventListener('click', () => {

@@ -1,4 +1,4 @@
-import { perUnit } from './format.js';
+import { nameOf, perUnit } from './format.js';
 
 export const DEFAULTS = {
   type: 'apt', deal: 'trade', sido: '서울', region: '', dong: '', q: '',
@@ -21,14 +21,17 @@ export function findStation(rail, name) {
   return exact >= 0 ? exact : rail.stations.findIndex((s) => s.name === `${name}역`);
 }
 
-/** Quickest walk + rail to a station, or null when it cannot be worked out. */
+export const hasTransit = (c) => !!(c.commute?.stations?.length || c.commute?.bus?.stations?.length);
+
+/** Quickest way to a station, on foot or by one bus and then by rail. Null when it cannot be worked out. */
 export function commuteTo(c, rail, dest) {
-  if (!rail || !c.commute?.stations) return null;
+  if (!rail || !c.commute) return null;
   let best = null;
-  for (const [from, walk] of c.commute.stations) {
+  // For a bus, `walk` is the whole estimated trip to the station: walk, wait and ride.
+  for (const [from, walk, bus = null] of [...(c.commute.stations ?? []), ...(c.commute.bus?.stations ?? [])]) {
     const ride = from === dest ? 0 : rail.minutes[from]?.[dest];
     if (ride == null) continue;
-    if (!best || walk + ride < best.total) best = { total: walk + ride, walk, ride, from };
+    if (!best || walk + ride < best.total) best = { total: walk + ride, walk, ride, from, bus };
   }
   return best;
 }
@@ -60,7 +63,7 @@ export function search(rows, complexesByRegion, f, rail = null) {
     const m2 = c.areas[row.a];
     if (band && !(m2 >= band[0] && m2 < band[1])) continue;
     if (f.dong && c.dong !== f.dong) continue;
-    if (q && !`${c.name}${c.dong}`.replace(/\s/g, '').toLowerCase().includes(q)) continue;
+    if (q && !`${nameOf(c)}${c.dong}`.replace(/\s/g, '').toLowerCase().includes(q)) continue;
     if (f.built && !(c.built >= +f.built)) continue;
     if (f.parking && !(perUnit(c.parking) >= +f.parking)) continue;
     if (f.dest && f.mins) {
@@ -82,7 +85,7 @@ export function search(rows, complexesByRegion, f, rail = null) {
   return hits.sort(SORTS[f.sort] ?? SORTS.recent);
 }
 
-const tie = (a, b) => a.c.name.localeCompare(b.c.name, 'ko');
+const tie = (a, b) => nameOf(a.c).localeCompare(nameOf(b.c), 'ko');
 export const SORTS = {
   recent: (a, b) => b.top.date.localeCompare(a.top.date) || tie(a, b),
   low: (a, b) => a.top.price - b.top.price || tie(a, b),
