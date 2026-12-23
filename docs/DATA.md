@@ -16,6 +16,8 @@ The `Collect 실거래가` workflow runs daily at 03:17 Korea time. It needs the
 - Only 서울 아파트 is set up so far. More regions go in `collector/regions.py`, more APIs in `collector/api.py`.
 - Tests: `python3 -m unittest tests.test_collector`. All rows in them are made up.
 
+The `Publish page` workflow does steps 3 and 4 and puts `site/` on GitHub Pages after every collection and every change to the page on `main`.
+
 ## Files in `site/data/`
 
 Money is in 만원, area is 전용면적 in square metres (2 decimals), dates are contract dates. Missing values are `null`. All files come from one build and must be used together.

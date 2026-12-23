@@ -23,6 +23,7 @@ def smoke(client, today):
             print(f"{'/'.join(kind)} 강남구 {month}: total {total}, {len(items)} rows in one page")
             print("  fields:", ", ".join(sorted(set().union(*items))))
             print("  rows:", len(client.month(kind, "11680", month)), "after all pages")
+            print("  example:", items[0] if items else None)
         except ApiError as error:
             ok = False
             print(f"{'/'.join(kind)}: {error}")
@@ -41,9 +42,9 @@ def main():
     now = datetime.datetime.now(KST)
 
     if args.command == "build":
-        ok = build(Store(args.raw), args.out, now)
-        if not ok:
-            print("No 시군구 has both 매매 and 전월세 for the current month yet.")
+        ok = True  # nothing to publish yet is not an error, the page says so itself
+        if not build(Store(args.raw), args.out, now):
+            print("No 시군구 has both 매매 and 전월세 for any month yet.")
     else:
         key = os.environ.get("DATA_GO_KR_KEY", "")
         if not key.strip():
