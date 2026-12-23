@@ -23,6 +23,7 @@ def smoke(client, today):
             print(f"{'/'.join(kind)} 강남구 {month}: total {total}, {len(items)} rows in one page")
             print("  fields:", ", ".join(sorted(set().union(*items))))
             print("  rows:", len(client.month(kind, "11680", month)), "after all pages")
+            print("  example:", items[0] if items else None)
         except ApiError as error:
             ok = False
             print(f"{'/'.join(kind)}: {error}")
