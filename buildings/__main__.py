@@ -84,6 +84,7 @@ def collect(path, limit, minutes):
     key = os.environ.get("DATA_GO_KR_KEY", "").strip()
     print("DATA_GO_KR_KEY:", "set" if key else "missing, so only the public files are used")
     client, folder = api.Client(key), os.path.dirname(path) or "."
+    start = time.monotonic()
     if key and limit and not (client.reachable() and api.smoke(client)):
         raise SystemExit("The APIs do not answer properly from this machine. Run the workflow again.")
     from . import places, schools, sources  # needs requirements.txt
@@ -109,6 +110,11 @@ def collect(path, limit, minutes):
         lists = api.fill(f"{folder}/kapt-list.jsonl.gz", codes, lambda code: api.kapt_list(client, code),
                          len(codes), time.monotonic() + 1200, workers=2)
         print("K-apt list:", dict(match.add_kapt_list(records, [i for v in lists.values() for i in v])))
+        used = {r["kapt"] for r in records if r.get("kapt")}
+        left = [i["kaptCode"] for v in lists.values() for i in v if i["kaptCode"] not in used]
+        bases = api.fill(f"{folder}/kapt-base.jsonl.gz", left, lambda code: api.kapt_base(client, code),
+                         limit, time.monotonic() + minutes * 24, workers=2)
+        print("K-apt by address:", dict(match.add_kapt_addresses(records, bases)))
 
     spots = places.Places()
     if places.add_address_files(spots, folder):
@@ -124,7 +130,7 @@ def collect(path, limit, minutes):
             record["school"] = zones.at(record["lat"], record["lng"])
     apply_caches(records, folder)
     if key and limit:
-        look_up(client, records, folder, limit, minutes)
+        look_up(client, records, folder, limit, minutes - (time.monotonic() - start) / 60)
         apply_caches(records, folder)
     report(records)
     enrich.save(path, records)

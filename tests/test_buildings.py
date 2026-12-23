@@ -161,6 +161,19 @@ class Capital(unittest.TestCase):
         match.add_kapt_list(records, [item("A", "수지풍림2차"), item("B", "수지풍림1차"), item("C", "바다")])
         self.assertEqual([r.get("kapt") for r in records], ["B", "A", None])
 
+    def test_kapt_address(self):
+        rows = [id_row("a", "경기도 수원시 장안구 가상동 7", "하나", "가상로 7"),
+                id_row("b", "경기도 수원시 장안구 가상동 8", "두리", "가상로 8", built="1980-01-01", units="30")]
+        for row in rows:
+            row["필지고유번호"] = "4111110100100010000"
+        records = match.from_id_file(rows, {"41"})
+        base = {"kaptName": "새이름", "bjdCode": "4111110100", "kaptdaCnt": 100, "kaptUsedate": "20031226"}
+        counts = match.add_kapt_addresses(records, {
+            "A": {**base, "kaptAddr": "경기도 수원시 장안구 가상동 7 새이름", "doroJuso": None},
+            "B": {**base, "kaptAddr": "", "doroJuso": "경기도 수원시 장안구 가상로 8"}})
+        self.assertEqual(counts, {"address": 1, "no match": 1})
+        self.assertEqual(records[0]["kapt"], "A")
+
     def test_shop_points(self):
         text = ("시군구코드,지번주소,도로명,건물본번지,건물부번지,경도,위도\n"
                 "11590,서울특별시 동작구 가상동 1,서울특별시 동작구 가상로,1,,126.95,37.5\n"

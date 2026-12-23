@@ -87,6 +87,39 @@ def add_kapt_list(records, listed):
     return counts
 
 
+def add_kapt_addresses(records, bases):
+    """Match the K-apt 단지 left over by name through their road address or lot."""
+    by_road, by_lot = collections.defaultdict(list), collections.defaultdict(list)
+    used = {record["kapt"] for record in records if record.get("kapt")}
+    for record in records:
+        if record["type"] == "apt" and not record.get("kapt"):
+            area = group(record["region"])
+            by_road[area, record["road"]].append(record)
+            by_lot[area, record["dong"], record["jibun"]].append(record)
+    counts = collections.Counter()
+    for code, base in bases.items():
+        if not base or code in used:
+            continue
+        area = group(str(base.get("bjdCode") or "")[:5])
+        road = re.search(r"(\S+(?:로|길)) ?(\d+(?:-\d+)?)(?!\S)", base.get("doroJuso") or "")
+        lot = re.match(r"(.*?\s산?\s?\d+(?:-\d+)?)(?!\S)", base.get("kaptAddr") or "")
+        row = {"k-아파트명": base.get("kaptName") or "", "k-전체세대수": base.get("kaptdaCnt"),
+               "k-사용검사일-사용승인일": str(base.get("kaptUsedate") or "")}
+        name, units = norm(row["k-아파트명"]), number(row["k-전체세대수"])
+        found = by_road[area, f"{road[1]} {road[2]}"] if road else []
+        if not found and lot:
+            found = by_lot[(area, *split_address(lot[1])[1:])]
+        found = [r for r in found if not r.get("kapt")
+                 and fits(r, row, name in {norm(n) for n in r["names"]})]
+        if found:
+            best = min(found, key=lambda r: abs((r["units"] or 0) - units) if units else 0)
+            best["kapt"] = code
+            counts["address"] += 1
+        else:
+            counts["no match"] += 1
+    return counts
+
+
 def from_id_file(rows, regions):
     """Records of the 단지 식별정보 file for the given 시도 codes."""
     out = []

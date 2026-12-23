@@ -131,6 +131,13 @@ def kapt_detail(client, code):
     return item[0] if isinstance(item, list) else item
 
 
+def kapt_base(client, code):
+    """Address, 세대수 and 사용승인일 of one 단지."""
+    item = client.body("AptBasisInfoServiceV6/getAphusBassInfoV6", {"kaptCode": code}).get("item") or {}
+    item = item[0] if isinstance(item, list) else item
+    return {k: item.get(k) for k in ("kaptName", "kaptAddr", "doroJuso", "bjdCode", "kaptdaCnt", "kaptUsedate")}
+
+
 def apply_kapt(records, cache):
     for record in records:
         item = cache.get(record.get("kapt"))
@@ -237,6 +244,7 @@ def smoke(client):
         "공급면적 은마 (대치동 316)": lambda: supply_table(client, "11680 10600 0 0316 0000"),
         "공급면적 잠실엘스 (잠실동 19)": lambda: supply_table(client, "11710 10100 0 0019 0000"),
         "공용 잠실엘스": lambda: shared_uses(client, "11710 10100 0 0019 0000"),
+        "K-apt base": lambda: kapt_base(client, "A13876112"),
         "K-apt list 수원시 영통구": lambda: kapt_list(client, "41117")[:2],
     }
     for name, check in checks.items():

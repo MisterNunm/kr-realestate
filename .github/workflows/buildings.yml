@@ -80,7 +80,7 @@ jobs:
       - name: Publish
         if: ${{ env.ON_MAIN == 'true' }}
         run: |
-          for name in kapt kapt-list register supply buildings; do
+          for name in kapt kapt-list kapt-base register supply buildings; do
             [ ! -f "raw/$name.jsonl.gz" ] || gh release upload raw-data "raw/$name.jsonl.gz" --clobber
           done
           gh workflow run publish.yml --ref main
