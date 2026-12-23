@@ -210,7 +210,7 @@ def build_region(kind, region, raw, months, since, out):
 
 def build_kind(store, out, today, kind, log):
     """Write all files of one type. Return its coverage per 시군구."""
-    since, coverage, everything = year_before(today), {}, []
+    since, coverage = year_before(today), {}
     for sido, (_, names) in SIDO.items():
         raw = {code: {"trade": {}, "rent": {}} for code in names}
         for deal_kind in ("trade", "rent"):
@@ -236,9 +236,6 @@ def build_kind(store, out, today, kind, log):
             log(f"{kind} {name}: {coverage[region]}, {stats['rent_matched']} rents matched to a 매매 building")
         if summary:
             write(f"{out}/summary/{kind}/{sido}.json", {"cols": SUMMARY_COLS, "rows": summary})
-            everything += summary
-    if coverage and kind == "apt":  # until the page reads the files per 시도
-        write(f"{out}/summary/{kind}.json", {"cols": SUMMARY_COLS, "rows": everything})
     return coverage
 
 

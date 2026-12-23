@@ -27,7 +27,7 @@ Money is in 만원, area is 전용면적 in square metres (2 decimals), dates ar
 |---|---|
 | `regions.json` | `{"regions": [{"code", "name", "sido", "center", "merged"}]}`. `center` is null until coordinates exist |
 | `complexes/{code}.json` for 아파트, `complexes/{type}/{code}.json` for `offi` and `villa` | `{"complexes": [{"id", "type", "name", "dong", "jibun", "lat", "lng", "built", "areas", "parking", "school", "commute", "road"}]}` |
-| `summary/{type}/{sido}.json`, sido is `11`, `41` or `28` | `{"cols": [...], "rows": [[...]]}`. Medians and counts cover the last 12 months and leave out cancelled deals. `summary/apt.json` holds all 시도 until nothing reads it any more |
+| `summary/{type}/{sido}.json`, sido is `11`, `41` or `28` | `{"cols": [...], "rows": [[...]]}`. Medians and counts cover the last 12 months and leave out cancelled deals |
 | `deals/{type}/{trade or rent}/{code}/{year}.json` | Columns of equal length, see below |
 | `meta.json` | `{"built_at", "fixture", "coverage": {type: {code: {"from", "to", "trade", "rent"}}}}`. A 시군구 is listed once it has data, and its counts include cancelled deals |
 
