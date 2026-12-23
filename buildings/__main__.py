@@ -150,6 +150,7 @@ def collect(path, limit, minutes):
     print("located by shops:", shops.apply(records, USED, "shop"))
 
     zones = schools.Zones(file(sources.ZONE_FILE), sources.portal_standard(sources.LINK_TABLE))
+    check_schools(records, shops, zones)
     for record in records:
         if record["lat"]:
             record["school"] = zones.at(record["lat"], record["lng"], margin(record))
@@ -195,6 +196,21 @@ def check_places(records, name, find):
         far.sort()
         print(f"{name} points against the Seoul list: {len(far)} 단지, half within {far[len(far) // 2]:.0f} m,",
               f"90% within {far[len(far) * 9 // 10]:.0f} m, {sum(d > 500 for d in far)} over 500 m")
+
+
+def check_schools(records, shops, zones):
+    """How often does a shop point give the school of the official point, for each margin?"""
+    for large in (False, True):
+        pairs = [(zones.at(r["lat"], r["lng"]), shops.find(r)) for r in records
+                 if r["lat"] and r["point"] == "official" and ((r["units"] or 0) >= 300) == large]
+        pairs = [(school, point) for school, point in pairs if school and point]
+        for metres in (0, 25, 50, 75, 100, 150, 200):
+            given = [(school, zones.at(*point, metres)) for school, point in pairs]
+            given = [(a, b) for a, b in given if b]
+            if given:
+                print(f"school from a shop point, {'300+' if large else 'under 300'} 세대, margin {metres} m:",
+                      f"{len(given) / len(pairs):.1%} given, {sum(a == b for a, b in given) / len(given):.2%} right,",
+                      f"{len(pairs)} 단지")
 
 
 def main():
