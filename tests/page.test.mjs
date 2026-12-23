@@ -269,16 +269,18 @@ test('예산 검토: taxes and fees', () => {
 test('예산 검토: 채권 할인료 and 등기 비용', () => {
   const near = (x, y) => assert.ok(Math.abs(x - y) < 0.01, `${x} is not ${y}`);
   const at = (o, place, price) => costsOf(buyer(o), place, price, 84);
-  // 5억 at 69%: 시가표준액 3.45억, 26/1000 in 서울 and 21/1000 elsewhere, 4% of it lost.
+  // 5억 at 69%: 시가표준액 3.45억, 26/1000 in 서울 and 21/1000 elsewhere, 13.8% of it lost.
   const a = at({}, { regulated: true, metro: true }, 50000);
-  near(a.bond.value, 34500); near(a.bond.bond, 897); near(a.bond.cost, 35.88);
+  near(a.bond.value, 34500); near(a.bond.bond, 897); near(a.bond.cost, 897 * 0.138);
   near(at({}, { regulated: false, metro: false }, 50000).bond.bond, 724.5);
   // Below 2천만원 of 시가표준액 nothing is bought.
   assert.equal(at({}, { regulated: false, metro: true }, 2800).bond.bond, 0);
   // 법무사 보수 of the table: 5억 is 600,000원, plus 40,000원 for the bond and 10% 부가세, plus 10,000원 filing.
-  near(a.registry, 70.4 + 1);
+  // plus half of the 인지세 15만원 of a contract between 1억 and 10억.
+  near(a.registry, 70.4 + 1 + 7.5);
+  near(at({}, { regulated: true, metro: true }, 90000).stamp, 7.5);
   // A quote typed in replaces the table.
-  near(costsOf({ ...buyer({}), scrivener: 80 }, { regulated: true, metro: true }, 50000, 84).registry, 81);
+  near(costsOf({ ...buyer({}), scrivener: 80 }, { regulated: true, metro: true }, 50000, 84).registry, 88.5);
   near(costsOf({ ...buyer({}), discount: 0 }, { regulated: true, metro: true }, 50000, 84).bond.cost, 0);
 });
 
