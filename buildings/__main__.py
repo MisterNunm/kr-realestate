@@ -90,7 +90,7 @@ def collect(path, limit, minutes):
     start = time.monotonic()
     if key and limit and not (client.reachable() and api.smoke(client)):
         raise SystemExit("The APIs do not answer properly from this machine. Run the workflow again.")
-    from . import places, schools, sources  # needs requirements.txt
+    from . import places, schools, shapes, sources  # needs requirements.txt
 
     def file(dataset):
         name, raw = sources.portal_file(dataset)
@@ -128,6 +128,16 @@ def collect(path, limit, minutes):
     spots = places.Places.load(ADDRESS_POINTS, "위치정보요약DB")
     if spots:
         print("located by the address file:", spots.apply(records, USED))
+    zips = shapes.files(folder)
+    if zips:
+        name = " ".join(map(os.path.basename, zips))
+        points = f"{folder}/site-points.jsonl.gz"
+        sites = places.Places.load(points, name)
+        if not sites:
+            sites = shapes.site_centres(zips, records)
+            sites.save(points, name)
+        check_places(records, "site", sites.find)
+        print("located by building shapes:", sites.apply(records, USED))
     info = sources.portal_info(sources.SHOPS)
     shops = places.Places.load(f"{folder}/shop-points.jsonl.gz", info[0])
     if not shops:  # a new file four times a year, and a slow download

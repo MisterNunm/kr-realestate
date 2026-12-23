@@ -51,11 +51,7 @@ jobs:
           fi
       - name: Publish
         if: ${{ env.ON_MAIN == 'true' }}
-        run: |
-          for name in buildings kapt-list shop-points; do
-            [ ! -f "raw/$name.jsonl.gz" ] || gh release upload raw-data "raw/$name.jsonl.gz" --clobber
-          done
-          gh workflow run publish.yml --ref main
+        run: sh .github/buildings-publish.sh buildings kapt-list shop-points site-points
   lookups: # one answer at a time from the APIs, for hours
     needs: files
     runs-on: ubuntu-latest
@@ -75,12 +71,11 @@ jobs:
         run: sh .github/buildings-answers.sh
       - name: Look up 주차 and 공급면적
         run: |
-          [ "$ON_MAIN" = true ] && set -- --limit 4500 --minutes 280 || set -- --limit 45 --minutes 12
-          python3 -m buildings collect "$@"
-      - name: Publish
-        if: ${{ env.ON_MAIN == 'true' }}
-        run: |
-          for name in kapt kapt-list kapt-base register supply buildings; do
-            [ ! -f "raw/$name.jsonl.gz" ] || gh release upload raw-data "raw/$name.jsonl.gz" --clobber
+          if [ "$ON_MAIN" != true ]; then
+            python3 -m buildings collect --limit 15 --minutes 8
+            exit
+          fi
+          for round in 1 2 3 4; do # publish what is known about every hour
+            python3 -m buildings collect --limit 1500 --minutes 65
+            sh .github/buildings-publish.sh kapt kapt-list kapt-base register supply buildings
           done
-          gh workflow run publish.yml --ref main

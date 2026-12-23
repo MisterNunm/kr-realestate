@@ -24,6 +24,14 @@ K-apt's own Excel file is not used, because the site refuses automated downloads
 
 The page is used to decide on buying a home, so a missing value stays empty. A coordinate is either from an official list (`point: "official"`) or the registered point of a shop at the 단지's own address (`point: "shop"`).
 
+The [GIS건물통합정보](https://www.data.go.kr/data/15083092/fileData.do) of 국토교통부 has the official shape of every building with its lot number (공공누리 type 1: name the source). V-World gives it out after a free personal login:
+
+1. Log in at [V-World](https://www.vworld.kr/dtmk/dtmk_ntads_s002.do?svcCde=NA&dsId=18) and download the SHP zip of 서울, 경기 and 인천. Keep the file names (`AL_..D010_...zip`).
+2. Add them to the [raw-data release](https://github.com/MisterNunm/kr-realestate/releases/edit/raw-data).
+3. Start "Collect 단지 정보" under Actions, or wait for the next night. Each 단지 then gets the centre of its homes as an official point.
+
+The reader follows the published column list and is not yet tested with a real file.
+
 The 도로명주소 coordinate file and API would be exact, but they are only for businesses. If the file ever becomes available, `python -m buildings locate FILE...` keeps only the coordinates of our 단지 in `buildings/address-points.jsonl.gz`. Commit that file, never the source file.
 
 ## Fields added to a complex

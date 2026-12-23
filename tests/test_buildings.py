@@ -121,6 +121,40 @@ class Matching(unittest.TestCase):
             self.assertEqual(enrich.deal_counts(folder), {("apt", "11590", 0): 3, ("offi", "11590", 0): 3})
 
 
+@unittest.skipUnless(importlib.util.find_spec("shapefile"), "needs buildings/requirements.txt")
+class Shapes(unittest.TestCase):
+    def test_centre_of_the_homes_on_a_lot(self):
+        import pyproj
+        import shapefile
+
+        from buildings import shapes
+
+        self.assertEqual(shapes.lot_of("1159010500200120003"), "산12-3")
+        self.assertIsNone(shapes.lot_of("115901050010012"))
+        parts = {ext: io.BytesIO() for ext in ("shp", "shx", "dbf")}
+        with shapefile.Writer(encoding="cp949", **parts) as writer:
+            for column in ("A0", "A2", "A4", "A9"):
+                writer.field(column, "C", 60)
+            for x, use, jibun in ((0, "공동주택", 7), (100, "공동주택", 7), (900, "근린생활시설", 7), (5000, "공동주택", 8)):
+                x += 198000
+                writer.poly([[[x, 545000], [x, 545010], [x + 10, 545010], [x + 10, 545000], [x, 545000]]])
+                writer.record("1", f"115901050010{jibun:03}0000", "서울특별시 동작구 가상동", use)
+        records = [{"region": "11590", "dong": "가상동", "jibun": "7", "type": "apt", "road": None,
+                    "lat": None, "lng": None}]
+        with tempfile.TemporaryDirectory() as folder:
+            path = f"{folder}/AL_D010_11_20261009.zip"
+            with zipfile.ZipFile(path, "w") as archive:
+                for ext, part in parts.items():
+                    archive.writestr(f"AL_D010_11.{ext}", part.getvalue())
+                archive.writestr("AL_D010_11.prj", pyproj.CRS(5186).to_wkt("WKT1_ESRI"))
+            self.assertEqual(shapes.files(folder), [path])
+            shapes.site_centres([path], records).apply(records)
+        self.assertEqual(records[0]["point"], "official")
+        lng, lat = pyproj.Transformer.from_crs(5186, 4326, always_xy=True).transform(198055, 545005)
+        self.assertAlmostEqual(records[0]["lat"], lat, 5)
+        self.assertAlmostEqual(records[0]["lng"], lng, 5)
+
+
 class Deals(unittest.TestCase):
     def test_new_apartments(self):
         known = match.from_id_file([id_row("a", "서울특별시 동작구 가상동 1", "하나아파트", "가상로 1")], {"11"})
