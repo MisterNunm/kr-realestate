@@ -200,6 +200,9 @@ class PipelineTest(unittest.TestCase):
         self.assertTrue(offi["id"].startswith("11110-o"))
         self.assertEqual(offi["type"], "offi")
         self.assertEqual(len(self.read("summary/offi/11.json")["rows"]), 2)
+        # The fake 아파트 and 오피스텔 deals share one lot, so that 아파트 is marked as mixed.
+        apt, = self.read("complexes/11110.json")["complexes"]
+        self.assertTrue(apt["mixed"])
         self.assertEqual(len(self.read("deals/offi/rent/11140/2025.json")["r"]), 12)
 
     def test_scattered_failures_do_not_stop_an_api(self):

@@ -18,6 +18,12 @@ const SIZE = 84; // ㎡, while no 단지 is chosen. The taxes only change above 
 /** The filters this tab shares with the 가격별 검색 tab. */
 export const SHARED = ['area', 'units', 'parking', 'built', 'station', 'deals', 'dest', 'mins'];
 const EXTRA = ['built', 'station', 'deals', 'dest', 'mins'];
+/** 주택 유형. Only this tab has it; 오피스텔 deals exist for 서울 only. */
+const HOUSING = {
+  apt: '아파트 전체',
+  pure: '아파트 (오피스텔이 같은 지번에 있는 단지 제외)',
+  offi: '오피스텔 (서울만)',
+};
 
 // Colour steps of the map: [from, colour]. Fixed, so two budgets can be compared.
 const STEPS = [[1, '#dcefe1'], [30, '#a3d2b1'], [100, '#62b07a'], [200, '#25874a'], [400, '#14532d']];
@@ -66,7 +72,7 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
   let f = { ...TARGET_DEFAULTS };
   let side = true, target = null;
   let picked = '', view = 'near', limit = PAGE, run = 0, timer;
-  let data, areas, rail = null, hits = [], groups = new Map(), unknown = 0;
+  let data, areas, rail = null, housing = 'apt', cache = {}, hits = [], groups = new Map(), unknown = 0;
 
   try {
     const { target: t = null, unit, ...saved } = JSON.parse(localStorage.getItem(SAVED) ?? '{}');
@@ -96,6 +102,8 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
   $('b-order').append(...[...$('t-order').options].map((o) => o.cloneNode(true)));
   $('b-view').append(...Object.entries(VIEWS).map(([k, [name]]) => h('button', { type: 'button', 'data-view': k, onclick: () => { view = k; drawMap(); } }, name)));
   $('b-sources').append(...[...RULES.sources, ...DIDIMDOL.sources, ...COSTS.sources].map(([name, href]) => h('li', {}, h('a', { href, target: '_blank', rel: 'noopener' }, name))));
+  const pick1 = h('label', {}, '주택 유형', h('select', { name: 'housing' }, Object.entries(HOUSING).map(([k, v]) => h('option', { value: k }, v))));
+  filters.insertBefore(pick1, filters.firstElementChild);
   const labelExtra = foldFilters(filters, $('b-extra'), () => EXTRA.filter((k) => f[k]).length);
 
   function sync() {
@@ -110,6 +118,13 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
     form.elements.rate.placeholder = `평균 ${averageRate(m.type).toFixed(2)}`;
     for (const k of SHARED) filters.elements[k].value = f[k];
     $('b-order').value = f.order;
+    filters.elements.housing.value = housing;
+    $('b-find').disabled = housing === 'offi';
+    $('b-housing').textContent = {
+      pure: '같은 지번에 오피스텔 거래가 있는 단지를 뺍니다. 오피스텔 거래 자료가 있는 서울만 가려낼 수 있어, 경기와 인천은 모두 남습니다. 국토교통부 신고 기준으로 아파트인 단지도 주상복합이면 빠질 수 있습니다.',
+      offi: '오피스텔은 대출과 세금 규칙이 아파트와 달라 위의 대출 계산을 적용하지 않았습니다. 최근 12개월에 거래된 서울 오피스텔을 아래 조건으로 보여 줍니다.',
+    }[housing] ?? '';
+    $('b-housing').hidden = housing === 'apt';
     labelExtra();
   }
 
@@ -299,6 +314,10 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
 
   // ---- 지도
   /** Filters on 세대수 and 주차 drop homes without a value. Areas where nothing has one get "자료 없음". */
+  const skip = (c) => housing === 'pure' && c.mixed;
+  const money1 = () => (housing === 'offi' ? null : readMoney(m));
+  const label = () => (housing === 'offi' ? '오피스텔' : '아파트');
+
   function countKnown() {
     const has = [f.units && ((c) => households(c)), f.parking && ((c) => perUnit(c.parking) != null)].filter(Boolean);
     groups = new Map(areas.areas.map((a) => [a.name, { n: 0, known: false, kinds: new Set() }]));
@@ -306,7 +325,7 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
     for (const r of data.regions) {
       for (const c of data.complexes.get(r.code)) {
         const g = groups.get(groupOf(r, c));
-        if (!g) continue;
+        if (!g || skip(c)) continue;
         g.kinds.add(isRegulated(r));
         if (has.every((test) => test(c))) g.known = true;
         else unknown++;
@@ -316,8 +335,8 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
 
   function select() {
     const byCode = new Map(data.regions.map((r) => [r.code, r]));
-    const rows = withinReach(data.rows, data.regions, data.complexes, readMoney(m));
-    hits = targets(rows, data.complexes, { ...f, deal: 'trade' }, f.dest ? rail : null, () => 0);
+    const rows = withinReach(data.rows, data.regions, data.complexes, money1());
+    hits = targets(rows, data.complexes, { ...f, deal: 'trade' }, f.dest ? rail : null, () => 0).filter((x) => !skip(x.c));
     countKnown();
     for (const x of hits) {
       x.group = groupOf(byCode.get(x.region), x.c);
@@ -374,7 +393,7 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
     const box = $('b-map').parentElement.getBoundingClientRect();
     const t = $('b-tip');
     t.hidden = false;
-    t.replaceChildren(h('b', {}, name), h('br'), say(g), h('br'), kind(g));
+    t.replaceChildren(h('b', {}, name), h('br'), say(g), ...(housing === 'offi' ? [] : [h('br'), kind(g)]));
     t.style.left = `${Math.min(e.clientX - box.left + 14, box.width - t.offsetWidth)}px`;
     t.style.top = `${e.clientY - box.top + 14}px`;
   }
@@ -404,14 +423,14 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
     const g = groups.get(picked);
     $('b-list').hidden = !g;
     if (!g) return;
-    const p = readMoney(m);
+    const p = money1();
     const d = p && didimdol(p);
     const where = new Map(data.regions.map((r) => [r.code, placeOf(r)]));
     const names = new Map(data.regions.map((r) => [r.code, r.name]));
     const inside = hits.filter((x) => x.group === picked);
     const to = f.dest ? findStation(rail, f.dest) : -1;
     $('b-title').textContent = `${picked}: ${say(g)}`;
-    $('b-kind').textContent = `${kind(g)}${g.kinds.has(true) ? `. ${g.kinds.size > 1 ? '그 부분의 ' : ''}아파트는 토지거래허가를 받아야 살 수 있습니다.` : ''}`;
+    $('b-kind').textContent = housing === 'offi' ? '' : `${kind(g)}${g.kinds.has(true) ? `. ${g.kinds.size > 1 ? '그 부분의 ' : ''}아파트는 토지거래허가를 받아야 살 수 있습니다.` : ''}`;
     const heads = ['단지', '12개월 중앙값', p && '필요한 대출', p && '매달 상환', '거래', '세대수', '주차', '배정 초등학교', '가까운 역 (직선거리)', to >= 0 && `${rail.stations[to].name}까지`].filter(Boolean);
     const td = (label, value) => h('td', { 'data-l': label, class: value == null ? 'none' : null }, h('div', {}, value ?? NONE));
     const line = (r) => h('span', { class: 'line' }, h('b', { class: 'keep' }, money(r.price)), ' ', h('span', { class: 'sub keep' }, `${areaShort(r.m2)}, ${count(r.n)}건`));
@@ -438,9 +457,9 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
 
   function drawPlaces() {
     select();
-    const p = readMoney(m);
+    const p = money1();
     const total = [...groups.values()].reduce((n, g) => n + g.n, 0);
-    const status = [p ? `이 예산 안에서 최근 12개월에 거래된 아파트: ${count(total)}개 단지.` : `예산을 넣으면 살 수 있는 단지만 셉니다. 지금은 최근 12개월에 거래된 ${count(total)}개 단지가 모두 보입니다.`];
+    const status = [p ? `이 예산 안에서 최근 12개월에 거래된 ${label()}: ${count(total)}개 단지.` : housing === 'offi' ? `최근 12개월에 거래된 서울 오피스텔: ${count(total)}개 단지.` : `예산을 넣으면 살 수 있는 단지만 셉니다. 지금은 최근 12개월에 거래된 ${count(total)}개 단지가 모두 보입니다.`];
     if (unknown && (f.units || f.parking)) status.push(`${[f.units && '세대수', f.parking && '주차'].filter(Boolean).join('나 ')} 자료가 없는 ${count(unknown)}개 단지는 셀 수 없어 뺐습니다.`);
     if (f.dest && findStation(rail, f.dest) < 0) status.push(`"${f.dest}" 역을 찾을 수 없습니다. 목록에서 골라 주세요.`);
     else if (f.dest && !f.mins) status.push('통근 시간까지 고르면 그 시간 안의 단지만 셉니다.');
@@ -454,10 +473,12 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
     sync();
     drawLoan();
     onChange();
-    if (!data) $('b-status').textContent = '수도권 단지를 불러오는 중';
+    const type = housing === 'offi' ? 'offi' : 'apt';
+    if (!cache[type]) $('b-status').textContent = '단지를 불러오는 중';
     try {
-      const [d, a, r] = await Promise.all([data ?? load(), areas ?? getAreas(), f.dest ? getRail() : rail]);
+      const [d, a, r] = await Promise.all([cache[type] ?? load(type), areas ?? getAreas(), f.dest ? getRail() : rail]);
       if (id !== run) return;
+      cache[type] = d;
       [data, areas, rail] = [d, a, r];
     } catch {
       if (id === run) $('b-status').replaceChildren('자료를 불러오지 못했습니다. ', h('button', { type: 'button', onclick: refresh }, '다시 시도'));
@@ -489,11 +510,13 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
   });
   filters.addEventListener('input', (e) => later(() => {
     for (const k of SHARED) f[k] = filters.elements[k].value.trim();
+    housing = filters.elements.housing.value;
+    picked = '';
     limit = PAGE;
     refresh();
   }, e.target.name === 'dest' ? 300 : 0));
   filters.addEventListener('submit', (e) => e.preventDefault());
-  filters.addEventListener('reset', (e) => { e.preventDefault(); clearTimeout(timer); f = { ...TARGET_DEFAULTS }; refresh(); });
+  filters.addEventListener('reset', (e) => { e.preventDefault(); clearTimeout(timer); f = { ...TARGET_DEFAULTS }; housing = 'apt'; refresh(); });
   $('b-order').addEventListener('change', () => { f.order = $('b-order').value; select(); drawList(); onChange(); });
   $('b-more').addEventListener('click', () => { limit += PAGE; drawList(); });
   new ResizeObserver(() => { if (!$('tab-budget').hidden && data) drawMap(); }).observe($('b-mapbox'));
@@ -502,9 +525,12 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
   return {
     refresh,
     /** For the link. Amounts are left out on purpose: they stay in this browser. */
-    params: () => ({ ...params(), ...(picked && { at: picked }) }),
+    params: () => ({ ...params(), ...(housing !== 'apt' && { kind: housing }), ...(picked && { at: picked }) }),
+    /** 'apt' or 'offi': the kind of deals shown, for opening a 단지. */
+    type: () => (housing === 'offi' ? 'offi' : 'apt'),
     restore(p) {
       for (const k of [...SHARED, 'order']) f[k] = p.get(k) ?? TARGET_DEFAULTS[k];
+      if (p.has('kind')) housing = HOUSING[p.get('kind')] ? p.get('kind') : 'apt';
       if (p.has('at')) picked = p.get('at');
     },
   };

@@ -202,7 +202,7 @@ async function ensure(code, type) {
 }
 
 /** The other tabs have their own 주택 유형 and deal. 예산 검토 is about buying an 아파트. */
-const mode = () => ({ targets: () => ({ type: targets.type(), deal: targets.deal() }), budget: () => ({ type: 'apt', deal: 'trade' }) }[view]?.() ?? { type: state.type, deal: state.deal });
+const mode = () => ({ targets: () => ({ type: targets.type(), deal: targets.deal() }), budget: () => ({ type: budget.type(), deal: 'trade' }) }[view]?.() ?? { type: state.type, deal: state.deal });
 
 async function show(key, areaIndex) {
   const { type, deal } = mode();
@@ -280,14 +280,14 @@ async function loadSido(sido, type) {
   return { rows: rows.filter((x) => codes.has(x.region)), regions: list, complexes: loaded[type] };
 }
 
-/** Every 아파트 of 수도권, for the 예산 검토 tab. */
-async function loadAll() {
-  const list = regions.filter((r) => meta.coverage.apt?.[r.code]);
+/** Every 아파트 of 수도권 (or every 오피스텔 of 서울), for the 예산 검토 tab. */
+async function loadAll(type = 'apt') {
+  const list = regions.filter((r) => meta.coverage[type]?.[r.code]);
   const [rows] = await Promise.all([
-    loadSummary('apt', list.map((r) => r.code)),
-    pool(list, 8, (r) => ensure(r.code, 'apt')),
+    loadSummary(type, list.map((r) => r.code)),
+    pool(list, 8, (r) => ensure(r.code, type)),
   ]);
-  return { rows, regions: list, complexes: loaded.apt };
+  return { rows, regions: list, complexes: loaded[type] };
 }
 
 /** 가격별 검색 and 예산 검토 have the same filters, so a choice in one goes along to the other. */
@@ -307,7 +307,7 @@ function showTab(next) {
   $('tab-targets').hidden = view !== 'targets';
   for (const b of $('tabs').children) b.toggleAttribute('aria-current', b.dataset.tab === view);
   $('tab-budget').hidden = view !== 'budget';
-  if (view === 'budget') showCoverage(regions.filter((r) => meta.coverage.apt?.[r.code]), 'apt');
+  if (view === 'budget') showCoverage(regions.filter((r) => meta.coverage.apt?.[r.code]), 'apt'); // the 오피스텔 view covers part of this
   return { targets, budget }[view]?.refresh() ?? refresh();
 }
 $('tabs').addEventListener('click', (e) => { if (e.target.dataset.tab && e.target.dataset.tab !== view) showTab(e.target.dataset.tab); });

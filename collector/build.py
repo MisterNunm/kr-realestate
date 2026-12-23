@@ -239,6 +239,29 @@ def build_kind(store, out, today, kind, log):
     return coverage
 
 
+def mark_mixed(out, coverage, log=print):
+    """Flag 아파트 complexes on a lot that also has 오피스텔 deals ("mixed": true), such as 주상복합.
+
+    Only 시군구 with collected 오피스텔 deals can be told, which is 서울 at present.
+    """
+    for region in coverage.get("offi", {}):
+        apt_path = complexes_file(out, "apt", region)
+        if not os.path.exists(apt_path):
+            continue
+        with open(complexes_file(out, "offi", region), encoding="utf-8") as file:
+            lots = {(c["dong"], c["jibun"]) for c in json.load(file)["complexes"] if c["jibun"]}
+        with open(apt_path, encoding="utf-8") as file:
+            data = json.load(file)
+        found = 0
+        for item in data["complexes"]:
+            if item["jibun"] and (item["dong"], item["jibun"]) in lots:
+                item["mixed"] = True
+                found += 1
+        if found:
+            write(apt_path, data)
+            log(f"apt {region}: {found} complexes share a lot with 오피스텔 deals")
+
+
 def build(store, out, now, log=print):
     """Write all files. Return False if there is nothing to publish yet."""
     target, out = out, out.rstrip("/") + ".new"
@@ -248,6 +271,7 @@ def build(store, out, now, log=print):
     if not coverage:
         shutil.rmtree(out, ignore_errors=True)
         return False
+    mark_mixed(out, coverage, log)
     write(f"{out}/regions.json", {"regions": [
         {"code": code, "name": name, "sido": sido_name, "center": None, "merged": []}
         for sido_name, names in SIDO.values() for code, name in names.items()]})
