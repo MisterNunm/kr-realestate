@@ -19,6 +19,8 @@ from .match import number, spaces
 BASE = "https://apis.data.go.kr/1613000"
 COUNTS = ("indrMechUtcnt", "oudrMechUtcnt", "indrAutoUtcnt", "oudrAutoUtcnt")
 
+BUSY = ("04", "05", "23")  # server errors and too many calls at once, worth another try
+
 
 class ApiError(Exception):
     pass
@@ -29,25 +31,41 @@ class Client:
         # The portal shows the key both plain and percent-encoded. Accept either.
         self.key = urllib.parse.unquote(key.strip())
 
+    def reachable(self):
+        """Some GitHub runners cannot reach the API at all. Find out in seconds."""
+        for _ in range(3):
+            try:
+                urllib.request.urlopen(f"{BASE}/BldRgstHubService/getBrTitleInfo", timeout=20)
+                return True
+            except urllib.error.HTTPError:
+                return True  # 401 without a key is an answer
+            except (urllib.error.URLError, TimeoutError, ConnectionError):
+                pass
+        return False
+
     def body(self, path, params):
         query = urllib.parse.urlencode({"serviceKey": self.key, "_type": "json", **params})
         for attempt in range(4):
+            if attempt:
+                time.sleep(3 * 2 ** attempt)
             try:
-                with urllib.request.urlopen(f"{BASE}/{path}?{query}", timeout=60) as response:
+                with urllib.request.urlopen(f"{BASE}/{path}?{query}", timeout=30) as response:
                     text = response.read().decode("utf-8")
-                break
             except urllib.error.HTTPError as error:
-                if error.code < 500 or attempt == 3:
-                    raise ApiError(f"{path}: http {error.code}") from None
+                text, problem = error.read().decode("utf-8", "replace"), f"http {error.code}"
             except (urllib.error.URLError, TimeoutError, ConnectionError):
-                if attempt == 3:
-                    raise ApiError(f"{path}: no connection") from None
-            time.sleep(2 * 2 ** attempt)
-        try:
-            response = json.loads(text)["response"]
-        except (ValueError, KeyError, TypeError):
-            code = re.search(r"<returnReasonCode>(\d+)|\"returnReasonCode\": *\"(\d+)", text)
-            raise ApiError(f"{path}: error {code[1] or code[2] if code else 'unknown'}") from None
+                problem = "no connection"
+                continue
+            try:
+                response = json.loads(text)["response"]
+                break
+            except (ValueError, KeyError, TypeError):
+                found = re.search(r'returnReasonCode"?[>:]\s*"?(\d+)', text)
+                problem = f"error {found[1]}" if found else "unreadable answer"
+                if found and found[1] not in BUSY:
+                    raise ApiError(f"{path}: {problem}") from None
+        else:
+            raise ApiError(f"{path}: {problem}")
         if response["header"]["resultCode"] not in ("00", "000"):
             raise ApiError(f"{path}: result {response['header']['resultCode']}")
         return response["body"]
@@ -78,24 +96,32 @@ def write_cache(path, cache):
     os.replace(path + ".tmp", path)
 
 
-def fill(path, keys, get, limit):
-    """Fetch what the cache lacks. Stops at the first error, keeping what it has."""
+def fill(path, keys, get, limit, deadline, workers=8):
+    """Fetch what the cache lacks, until the limit or the deadline (time.monotonic).
+
+    A failed lookup is left for the next run. Ten failures in one batch stop the
+    run, because then the daily limit is reached or the service is down.
+    """
     cache = read_cache(path)
-    todo = [k for k in dict.fromkeys(keys) if k not in cache][:limit]
-    with ThreadPoolExecutor(4) as pool:
-        for start in range(0, len(todo), 200):
-            jobs = {key: pool.submit(get, key) for key in todo[start:start + 200]}
-            problem = None
+    keys = list(dict.fromkeys(keys))
+    todo = [k for k in keys if k not in cache][:limit]
+    with ThreadPoolExecutor(workers) as pool:
+        for start in range(0, len(todo), 80):
+            if time.monotonic() > deadline:
+                print("stopped: out of time")
+                break
+            jobs = {key: pool.submit(get, key) for key in todo[start:start + 80]}
+            problems = []
             for key, job in jobs.items():
                 try:
                     cache[key] = job.result()
                 except ApiError as error:
-                    problem = error
+                    problems.append(str(error))
             write_cache(path, cache)
-            if problem:
-                print(f"stopped early: {problem}")
+            print(f"{path}: {start + len(jobs)} of {len(todo)} tried, {len(problems)} failed", *problems[:1])
+            if len(problems) >= 10:
                 break
-    print(f"{path}: {len(cache)} cached, {sum(k not in cache for k in dict.fromkeys(keys))} still missing")
+    print(f"{path}: {len(cache)} cached, {sum(k not in cache for k in keys)} still missing")
     return cache
 
 
@@ -169,6 +195,9 @@ def smoke(client):
             "sigunguCd": "11680", "bjdongCd": "10300", "platGbCd": "0", "bun": "0012", "ji": "0000"})[:1],
         "표제부": lambda: client.items("BldRgstHubService/getBrTitleInfo", {
             "sigunguCd": "11680", "bjdongCd": "10100", "platGbCd": "0", "bun": "0604", "ji": "0000"})[:1],
+        "전유공용면적": lambda: client.body("BldRgstHubService/getBrExposPubuseAreaInfo", {
+            "sigunguCd": "11680", "bjdongCd": "10100", "platGbCd": "0", "bun": "0604", "ji": "0000",
+            "numOfRows": 8, "pageNo": 1}),
     }
     for name, check in checks.items():
         try:

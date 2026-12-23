@@ -13,7 +13,7 @@
 | 주차 지상/지하 split and gaps | [K-apt 기본 정보 API](https://www.data.go.kr/data/15058453/openapi.do) | `DATA_GO_KR_KEY` |
 | 주차 of small 아파트 | [건축물대장 API](https://www.data.go.kr/data/15134735/openapi.do) | `DATA_GO_KR_KEY` |
 
-Without the key the first three still run. The two APIs have not been run yet: some field names come from memory, not from a document we could open. The first run prints a sample answer of each so they can be checked. K-apt's own Excel file is not used, because the site refuses automated downloads.
+Without the key the first three still run. Lookups are cached in the `raw-data` release, and each run continues where the last one stopped. K-apt answers with error 04 when it is called too fast, so it gets two calls at a time. K-apt's own Excel file is not used, because the site refuses automated downloads.
 
 ## Fields added to a complex
 
