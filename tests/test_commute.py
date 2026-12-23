@@ -7,8 +7,8 @@ from datetime import time
 import pytest
 
 from buildings.api import write_cache
-from pipeline.commute import build_bus, bus, enrich, national, national_roads, regular, seoul, seoul_bus, tago_bus
-from pipeline.commute.nearby import nearest_stations
+from pipeline.commute import build_bus, bus, enrich, national, national_roads, regular, seoul, seoul_bus, stops, tago_bus
+from pipeline.commute.nearby import closest_stations, nearest_stations
 from pipeline.commute.rail import Trip, build_trips, headways, parse_time, rail_json, travel_minutes
 from pipeline.commute.roads import Link, Network
 
@@ -149,7 +149,7 @@ def test_road_map_loading():
 def test_enrich_leaves_buildings_without_a_coordinate_empty(tmp_path):
     (tmp_path / "commute").mkdir()
     (tmp_path / "complexes").mkdir()
-    (tmp_path / "commute" / "rail.json").write_text(json.dumps({"stations": [{"lat": 37.501, "lng": 127.0}]}))
+    (tmp_path / "commute" / "rail.json").write_text(json.dumps({"stations": [{"name": "가역", "lat": 37.501, "lng": 127.0, "lines": [{"name": "1호선"}]}]}))
     file = tmp_path / "complexes" / "11680.json"
     file.write_text(json.dumps({"complexes": [{"lat": 37.5, "lng": 127.0}, {"lat": None, "lng": None}]}))
     enrich.main(tmp_path)
@@ -210,7 +210,7 @@ def test_bus_to_station_and_grouped_stops():
         "routes": [["1", 10, [0, 2, 3], [0, 12, 60]], ["2", None, [1, 0], [0, 1]], ["3", 4, [3, 2, 1], [0, 5, 10]]],
     }
     found = bus.Buses(data, stations, {"나역"}).describe(37.5, 127.0)
-    assert found["stops"] == [{"name": "집앞", "walk": 1, "routes": [
+    assert found["stops"] == [{"name": "집앞", "no": None, "m": 0, "walk": 1, "routes": [
         {"name": "3", "every": 4}, {"name": "1", "every": 10}, {"name": "2", "every": None}]}]
     assert found["stations"] == [[0, 1 + 5 + 12 + 1, "1"]]  # 나역 is more than 45 minutes away
     assert bus.Buses(data, stations, set()).describe(37.6, 127.0) is None
@@ -259,7 +259,8 @@ def test_incheon_and_gyeonggi_buses(tmp_path):
     assert [s[0] for s in data["stops"]] == ["나", "다", "라"]  # 가 is 45 km away from the next stop
     (name, every, order, times), = data["routes"]
     assert (name, every, order) == ("7", 15, [0, 1, 2]) and abs(times[1] - 5.6) < 0.1
-    both = build_bus.joined(data, data)
+    assert data["complete"] is False
+    both = build_bus.joined({**data, "others": {}}, data)
     assert both["routes"][1][2] == [3, 4, 5]
     assert tago_bus.speed_kind("직행좌석버스") == "광역" and tago_bus.speed_kind("마을버스") == "마을"
     assert not tago_bus.wanted({"routeno": "7000", "routetp": "공항리무진"})
@@ -272,3 +273,35 @@ def test_trips_on_estimated_lines_are_marked():
     trips = line("진짜", ("a", 0), ("b", 10)) + line("추정선", ("b", 0), ("c", 7)) + line("느린", ("b", 0), ("d", 5))
     out = rail_json("test", trips, {}, 1, dict.fromkeys("abcd", (37.5, 127.0)), {"추정선"})
     assert out["estimated"] == [[2], [2], [], []]
+
+
+def stop_row(id_, name, number, lat, lng):
+    return {"정류장번호": id_, "정류장명": name, "모바일단축번호": number, "위도": str(lat), "경도": str(lng)}
+
+
+def test_official_stop_list():
+    listed = stops.load([
+        stop_row("GGB101", "집앞", "1002", 37.5, 127.001), stop_row("SEB101", "집앞", "01002", 37.5, 127.001),
+        stop_row("SEB102", "다리(미정차)", "0", 37.5, 127.0), stop_row("GGB900", "집 앞", "1002", 37.5003, 127.001),
+        stop_row("GGB103", "먼곳", "0", 37.52, 127.0), stop_row("ADB1", "안동", "1", 36.5, 128.8),
+    ], log=lambda *_: None)
+    assert listed == [["101", "집앞", "01002", 37.5, 127.001], ["103", "먼곳", None, 37.52, 127.0]]
+
+    data = {"stops": [["집앞", 37.5, 127.001, "101"]], "routes": [["1", 10, [0], [0]]], "others": {"101": [["N1", 30]]}}
+    buses = bus.Buses(data, [], set(), listed)
+    assert buses.describe(37.5, 127.0)["stops"] == [{"name": "집앞", "no": "01002", "m": 88, "walk": 2, "routes": [
+        {"name": "1", "every": 10}, {"name": "N1", "every": 30}]}]
+    (far,) = buses.describe(37.51, 127.0)["stops"]  # none within 500 m, so the closest one at any rate
+    assert far["name"] == "먼곳" and far["m"] == 1112 and far["routes"] is None
+    assert buses.describe(37.7, 127.0) is None
+
+
+def test_closest_station_uses_the_point_of_each_line():
+    stations = [
+        {"name": "가역", "lat": 37.5, "lng": 127.002, "lines": [
+            {"name": "1호선", "lat": 37.5, "lng": 127.001}, {"name": "2호선", "lat": 37.5, "lng": 127.003}]},
+        {"name": "나역", "lat": 37.6, "lng": 127.0, "lines": [{"name": "3호선"}]},
+    ]
+    near = closest_stations(37.5, 127.0, stations)
+    assert near[0] == {"name": "가역", "line": "1호선", "lines": ["1호선", "2호선"], "m": 88}
+    assert near[1]["name"] == "나역" and near[1]["m"] == 11119

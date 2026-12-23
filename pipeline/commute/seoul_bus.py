@@ -12,6 +12,7 @@ from statistics import median
 
 from .nearby import metres
 from .rail import parse_time
+from .stops import NOT_A_STOP
 
 PAGE = "https://data.seoul.go.kr/dataList/{}/F/1/datasetView.do"
 FILE = "https://datafile.seoul.go.kr/bigfile/iot/inf/nio_download.do?&useCache=false"
@@ -63,7 +64,7 @@ def usual_speeds(data, types):
     """
     found = defaultdict(list)
     for (_, _, order, times), type_ in zip(data["routes"], types):
-        points = [tuple(data["stops"][s][1:]) for s in order]
+        points = [tuple(data["stops"][s][1:3]) for s in order]
         found[type_].append(sum(metres(*a, *b) for a, b in zip(points, points[1:])) / 1000 / times[-1] * 60)
     return {kind: median(v for t in wanted for v in found[t]) for kind, wanted in SPEED_KINDS.items()}
 
@@ -89,16 +90,19 @@ def load(folder, log=print):
         if row["거리"] and row["운행시간"]:
             speeds[row["유형"]].append(row["거리"] / row["운행시간"])
 
-    stops, index, orders = [], {}, defaultdict(list)
+    stops, index, orders, others = [], {}, defaultdict(list), defaultdict(dict)
     for row in sheet(folder / "bus_stops.xlsx"):
-        name = str(row["노선명"])
+        name, id_ = str(row["노선명"]), str(row["NODE_ID"])
+        if NOT_A_STOP.search(row["정류소명"]):
+            continue
         about = details.get(name, {})
         if not commuter(name) or about.get("유형") in LEFT_OUT or not runs_all_day(about.get("첫차시간"), about.get("막차시간")):
+            others[id_][name] = about.get("배차간격") or None
             continue
-        if row["NODE_ID"] not in index:
-            index[row["NODE_ID"]] = len(stops)
-            stops.append([row["정류소명"], round(float(row["Y좌표"]), 6), round(float(row["X좌표"]), 6)])
-        orders[name].append((int(row["순번"]), index[row["NODE_ID"]]))
+        if id_ not in index:
+            index[id_] = len(stops)
+            stops.append([row["정류소명"], round(float(row["Y좌표"]), 6), round(float(row["X좌표"]), 6), id_])
+        orders[name].append((int(row["순번"]), index[id_]))
 
     routes, types, estimated = [], [], 0
     for name, order in orders.items():
@@ -111,9 +115,9 @@ def load(folder, log=print):
             continue
         order = [stop for _, stop in sorted(order)]
         routes.append([name, row.get("배차간격") or None, order,
-                       minutes_along([tuple(stops[s][1:]) for s in order], total)])
+                       minutes_along([tuple(stops[s][1:3]) for s in order], total)])
         types.append(row["유형"])
     log(f"{len(routes)} of {len(orders)} routes with a running time, {estimated} of them from the usual speed of "
         f"their type, {len(stops)} stops")
-    data = {"stops": stops, "routes": routes}
+    data = {"stops": stops, "routes": routes, "others": {id_: list(found.items()) for id_, found in others.items()}}
     return data, usual_speeds(data, types)
