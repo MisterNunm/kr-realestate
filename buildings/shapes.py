@@ -37,36 +37,35 @@ def site_centres(paths, records):
     import shapefile
     from shapely.geometry import shape
 
+    dongs = {r["bjd"]: r["dong"] for r in records if r.get("bjd")}
     wanted = {(group(r["region"]), r["dong"], r["jibun"]): r["type"] == "offi" for r in records if r["jibun"]}
     out = Places()
     for path in paths:
         archive = zipfile.ZipFile(path)
-        parts = {n.rsplit(".", 1)[-1].lower(): n for n in archive.namelist() if "." in n}
-        reader = shapefile.Reader(encoding="cp949", encodingErrors="replace", **{
-            ext: io.BytesIO(archive.read(parts[ext])) for ext in ("shp", "shx", "dbf")})
-        to_wgs = pyproj.Transformer.from_crs(
-            pyproj.CRS.from_wkt(archive.read(parts["prj"]).decode("utf-8", "replace")), 4326, always_xy=True).transform
-        lots, places = collections.defaultdict(lambda: [[], []]), {}
-        for index, row in enumerate(reader.iterRecords(fields=[PNU, DONG, USE])):
-            pnu = str(row[PNU])
-            jibun = lot_of(pnu) if pnu[:2] in SIDO else None
-            if not jibun:
-                continue
-            name = str(row[DONG])
-            if name not in places:
-                places[name] = split_address(name)[1]
-            key = group(pnu[:5]), places[name], jibun
-            if key in wanted:
-                home = any(word in str(row[USE]) for word in HOMES[wanted[key]])
-                lots[key][home].append(index)
-        for key, (others, homes) in lots.items():
-            total = x = y = 0
-            for index in homes or others:
-                form = shape(reader.shape(index).__geo_interface__)
-                total, x, y = total + form.area, x + form.centroid.x * form.area, y + form.centroid.y * form.area
-            if total:
-                lng, lat = to_wgs(x / total, y / total)
-                if in_area(lat, lng):
-                    out.add(key, lat, lng)
-        print(f"{os.path.basename(path)}: {len(reader)} buildings, {len(lots)} of our lots")
+        # 경기 comes in several parts inside one zip.
+        for part in sorted(n[:-4] for n in archive.namelist() if n.lower().endswith(".shp")):
+            reader = shapefile.Reader(encoding="cp949", encodingErrors="replace", **{
+                ext: io.BytesIO(archive.read(f"{part}.{ext}")) for ext in ("shp", "shx", "dbf")})
+            to_wgs = pyproj.Transformer.from_crs(pyproj.CRS.from_wkt(
+                archive.read(f"{part}.prj").decode("utf-8", "replace")), 4326, always_xy=True).transform
+            lots = collections.defaultdict(lambda: [[], []])
+            for index, row in enumerate(reader.iterRecords(fields=[PNU, DONG, USE])):
+                pnu = str(row[PNU])
+                jibun = lot_of(pnu) if pnu[:2] in SIDO else None
+                if jibun and pnu[:10] not in dongs and row[DONG]:  # a 시군구 with a new code
+                    dongs[pnu[:10]] = split_address(str(row[DONG]))[1]
+                key = jibun and (group(pnu[:5]), dongs.get(pnu[:10]), jibun)
+                if key and key in wanted:
+                    home = any(word in str(row[USE]) for word in HOMES[wanted[key]])
+                    lots[key][home].append(index)
+            for key, (others, homes) in lots.items():
+                total = x = y = 0
+                for index in homes or others:
+                    form = shape(reader.shape(index).__geo_interface__)
+                    total, x, y = total + form.area, x + form.centroid.x * form.area, y + form.centroid.y * form.area
+                if total:
+                    lng, lat = to_wgs(x / total, y / total)
+                    if in_area(lat, lng):
+                        out.add(key, lat, lng)
+            print(f"{os.path.basename(part)}: {len(reader)} buildings, {len(lots)} of our lots")
     return out
