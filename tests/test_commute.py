@@ -306,3 +306,8 @@ def test_closest_station_uses_the_point_of_each_line():
     near = closest_stations(37.5, 127.0, stations)
     assert near[0] == {"name": "가역", "line": "1호선", "lines": ["1호선", "2호선"], "m": 88}
     assert near[1]["name"] == "나역" and near[1]["m"] == 11119
+
+
+def test_stations_without_trains_by_day_keep_their_line():
+    trips = build_trips(line("A", ["a", "b"], 1200, 60, 1))
+    assert headways(trips)["a", "A"] == headways(trips)["b", "A"] == {"peak": None, "offpeak": None}
