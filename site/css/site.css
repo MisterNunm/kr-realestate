@@ -52,11 +52,15 @@ main.with-map { grid-template-columns: minmax(380px, 5fr) 7fr; }
 
 .mapwrap { border-left: 1px solid var(--line); position: relative; }
 #map { height: 78vh; font: inherit; }
-#map-note { position: absolute; left: 0; bottom: 0; z-index: 500; background: #fff; padding: 4px 10px; font-size: 12px; color: var(--ink-2); }
+#map-note { position: absolute; right: 0; top: 0; max-width: calc(100% - 56px); z-index: 500; background: #fff; padding: 4px 10px; font-size: 12px; color: var(--ink-2); }
 #map-note:empty { display: none; }
-.pin { width: auto !important; height: auto !important; }
-.pin b { display: block; transform: translate(-50%, -50%); white-space: nowrap; padding: 2px 7px; background: var(--green); color: #fff; font: 600 12px/1.5 var(--font); border: 1px solid #fff; }
-.pin.group b { background: var(--green-dark); text-align: center; padding: 5px 9px; }
+/* Leaflet positions markers with transform, so centring uses the separate translate property. */
+.pin { width: auto !important; height: auto !important; translate: -50% -50%; }
+.pin b { display: block; white-space: nowrap; padding: 2px 7px; background: var(--green); color: #fff; font: 600 12px/1.5 var(--font); border: 1px solid #fff; }
+.pin.group b { background: var(--green-dark); text-align: center; padding: 2px 6px; font-size: 11px; line-height: 1.35; }
+.pin.dot { padding: 6px; }
+.pin.dot b { width: 12px; height: 12px; padding: 0; border-radius: 50%; }
+.pin:hover, .pin.hot { z-index: 9999 !important; }
 .pin:hover b, .pin.hot b { background: var(--ink); }
 
 dialog { width: min(940px, 100vw); max-width: none; height: 100dvh; max-height: none; margin: 0 0 0 auto; padding: 0; border: 0; border-left: 4px solid var(--green); color: var(--ink); }
@@ -83,6 +87,7 @@ table { border-collapse: collapse; width: 100%; font-size: 13px; }
 th, td { text-align: left; padding: 7px 20px 7px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
 th { font-weight: 500; color: var(--ink-2); }
 .n { text-align: right; font-variant-numeric: tabular-nums; }
+.tablewrap + .sub, form + .sub { margin-top: 8px; }
 tr.cancelled td:not(:last-child) { text-decoration: line-through; color: var(--ink-2); }
 
 .chart { position: relative; margin-top: 12px; }

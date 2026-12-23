@@ -91,9 +91,16 @@ async function syncAvailability(scope) {
   field.dest.disabled = field.mins.disabled = !commuteReady;
   if (!hasParking) field.parking.value = state.parking = '';
   if (!commuteReady) { field.dest.value = state.dest = ''; field.mins.value = state.mins = ''; }
+  const withParking = all.filter((c) => c.parking?.total != null && c.parking.units > 0).length;
+  const withCommute = all.filter((c) => c.commute?.stations?.length).length;
   const waiting = [!hasParking && '주차', !commuteReady && '통근 시간'].filter(Boolean);
   const notes = [];
   if (waiting.length) notes.push(`${waiting.join(', ')} 자료는 아직 준비 중이라 필터를 쓸 수 없습니다.`);
+  const partial = (label, n) => {
+    if (n < all.length) notes.push(`${label} 자료가 있는 ${count(n)}개 단지에서만 찾습니다 (전체 ${count(all.length)}개).`);
+  };
+  if (state.parking) partial('주차', withParking);
+  if (commuteReady && state.dest && state.mins) partial('위치', withCommute);
   if (commuteReady && state.dest && findStation(rail, state.dest) < 0) notes.push(`"${state.dest}" 역을 찾을 수 없습니다. 목록에서 골라 주세요.`);
   else if (commuteReady && !!state.dest !== !!state.mins) notes.push('통근 필터는 도착역과 시간을 모두 골라야 적용됩니다.');
   else if (commuteReady && state.dest && rail.basis) notes.push(`통근 시간: ${rail.basis}`);
