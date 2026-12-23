@@ -142,7 +142,7 @@ function roads(road) {
   const mins = (v) => (v == null ? '-' : `${v}분`);
   return h('div', {},
     near.length > 0 && h('p', {}, near.map((r) => `${r.name} ${count(r.m)}m`).join(' / ')),
-    drive.length > 0 && h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '도착지'), h('th', { class: 'n' }, '출퇴근'), h('th', { class: 'n' }, '평시'))),
+    drive.length > 0 && h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '도착지'), h('th', { class: 'n' }, '17-19시'), h('th', { class: 'n' }, '10-16시'))),
       h('tbody', {}, drive.map((d) => h('tr', {}, h('td', {}, d.to), h('td', { class: 'n' }, mins(d.peak)), h('td', { class: 'n' }, mins(d.offpeak))))))),
     road.basis && h('p', { class: 'sub' }, road.basis));
 }
