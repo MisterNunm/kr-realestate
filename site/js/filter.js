@@ -21,10 +21,24 @@ export function findStation(rail, name) {
   return exact >= 0 ? exact : rail.stations.findIndex((s) => s.name === `${name}역`);
 }
 
+/** Straight-line metres between two places with lat and lng. */
+export function metres(a, b) {
+  const rad = Math.PI / 180;
+  const h = Math.sin(((b.lat - a.lat) * rad) / 2) ** 2
+    + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
+  return 2 * 6371008.8 * Math.asin(Math.sqrt(h));
+}
+
+/** The station closest in a straight line, or null when none is listed for this building. */
+export function nearestStation(c, rail) {
+  const all = (c.commute?.stations ?? []).map(([i]) => ({ ...rail.stations[i], m: metres(c, rail.stations[i]) }));
+  return all.length ? all.reduce((a, b) => (b.m < a.m ? b : a)) : null;
+}
+
 export const hasTransit = (c) => !!(c.commute?.stations?.length || c.commute?.bus?.stations?.length);
 
-/** Total minutes. Bus trips, lines without a timetable and estimated locations say 추정 beside the number. */
-export const tripTime = (trip) => `${trip.total}분${trip.bus || trip.estimated || trip.approx ? ' (추정)' : ''}`;
+/** Total minutes. Bus trips and lines without a timetable are estimates and say so beside the number. */
+export const tripTime = (trip) => `${trip.total}분${trip.bus || trip.estimated ? ' (추정)' : ''}`;
 
 /** Quickest way to a station, on foot or by one bus and then by rail. Null when it cannot be worked out. */
 export function commuteTo(c, rail, dest) {
@@ -34,7 +48,7 @@ export function commuteTo(c, rail, dest) {
   for (const [from, walk, bus = null] of [...(c.commute.stations ?? []), ...(c.commute.bus?.stations ?? [])]) {
     const ride = from === dest ? 0 : rail.minutes[from]?.[dest];
     if (ride == null) continue;
-    if (!best || walk + ride < best.total) best = { total: walk + ride, walk, ride, from, bus, estimated: !!rail.estimated?.[from]?.includes(dest), approx: !!c.approx };
+    if (!best || walk + ride < best.total) best = { total: walk + ride, walk, ride, from, bus, estimated: !!rail.estimated?.[from]?.includes(dest) };
   }
   return best;
 }
