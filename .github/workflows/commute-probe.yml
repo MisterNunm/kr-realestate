@@ -11,7 +11,6 @@ jobs:
     steps:
       - run: |
           python3 -m venv v && v/bin/pip install -q openpyxl
-          curl -sSI -m 20 http://nodelink.its.go.kr/ | grep -i location
           curl -sSL -m 300 -o t.xlsx -w "%{http_code} %{size_download} %{content_type}\n" "https://data.kric.go.kr/rips/dataset/download.file?type=filedata&id=900&operation=1"
           cat > p.py <<'P'
           import collections, openpyxl
@@ -27,3 +26,12 @@ jobs:
                   print("COL", i, h, len(c), c.most_common(45 if len(c) < 200 else 3))
           P
           v/bin/python -I p.py | cut -c1-3500
+  licence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          for n in 15013203 15013204 15013205 15013206; do
+            curl -sSL -m 30 -o p.html -w "%{http_code} $n\n" "https://www.data.go.kr/data/$n/standard.do" || true
+            grep -oE '<title>[^<]*|이용허락범위 제한 없음|공공누리[^<]{0,60}' p.html | sort -u
+          done
