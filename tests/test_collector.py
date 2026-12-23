@@ -114,7 +114,7 @@ class FakeApi:
 
 @mock.patch.object(collect, "START_YEAR", 2025)
 @mock.patch.object(build, "START_YEAR", 2025)
-@mock.patch.dict(collect.SIDO, {"11": ("서울", {"11110": "종로구", "11140": "중구"})})
+@mock.patch.dict(collect.SIDO, {"11": ("서울", {"11110": "종로구", "11140": "중구"})}, clear=True)
 class PipelineTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
