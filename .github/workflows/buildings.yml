@@ -1,7 +1,9 @@
 name: Collect 단지 정보
 on:
   schedule:
-    - cron: "17 16 * * 6" # Sunday 01:17 in Korea, before the 실거래가 run
+    # Every day at 00:23 in Korea, when the daily API limits start again. Each run
+    # continues where the last one stopped, and is short once nothing is missing.
+    - cron: "23 15 * * *"
   workflow_dispatch:
     inputs:
       attempt:
@@ -12,67 +14,73 @@ on:
 permissions:
   contents: write # results are kept in a GitHub Release
   actions: write # starts the page build
-concurrency:
-  group: buildings-${{ github.ref }}
+env:
+  DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+  GH_TOKEN: ${{ github.token }}
+  PYTHONUNBUFFERED: "1"
+  ATTEMPT: ${{ inputs.attempt || '1' }}
+  # Other branches only test with a few lookups and never publish.
+  ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
 jobs:
-  buildings:
+  files: # the public files and the answers so far, live within minutes
     runs-on: ubuntu-latest
-    timeout-minutes: 300
-    env:
-      DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
-      GH_TOKEN: ${{ github.token }}
-      PYTHONUNBUFFERED: "1"
-      # Other branches only test with a few lookups and never publish.
-      ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
+    timeout-minutes: 45
+    concurrency:
+      group: buildings-files-${{ github.ref }}
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest tests.test_buildings
       - name: Check that this runner can reach the sources
         id: check
         run: python3 -m buildings check
-      - name: Try again on another runner, five times at most
+      - name: Try again on another runner
         if: ${{ failure() && steps.check.conclusion == 'failure' && env.ON_MAIN == 'true' }}
-        env:
-          ATTEMPT: ${{ inputs.attempt || '1' }}
-        run: |
-          if [ "$ATTEMPT" -lt 5 ]; then
-            gh workflow run buildings.yml --ref main -f attempt="$((ATTEMPT + 1))"
-          fi
+        run: sh .github/buildings-again.sh
       - run: pip install -q -r buildings/requirements.txt
       - name: Get earlier answers
-        if: ${{ env.ON_MAIN == 'true' }}
-        run: |
-          mkdir -p raw
-          if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.tag_name == "raw-data")] | length')" = 0 ]; then
-            gh release create raw-data --prerelease --title "Raw 실거래가 data" \
-              --notes "Public data as returned by the sources. Updated by the collect workflows."
-          fi
-          for name in kapt-11 register-11; do
-            if gh release view raw-data --json assets --jq '.assets[].name' | grep -qx "$name.jsonl.gz"; then
-              gh release download raw-data --dir raw --pattern "$name.jsonl.gz" --clobber
-            fi
-          done
-      - name: Collect the public files and use earlier answers
+        run: sh .github/buildings-answers.sh
+      - name: Collect the public files
         run: python3 -m buildings collect --limit 0
-      - name: Publish coordinates and schools before the long lookups
-        if: ${{ env.ON_MAIN == 'true' }}
-        run: |
-          gh release upload raw-data raw/buildings-11.jsonl.gz --clobber
-          gh workflow run publish.yml --ref main
       - name: Test the match on this year's deals
         run: |
           mkdir -p deals
           year=$(TZ=Asia/Seoul date +%Y)
-          if gh release download raw-data --dir deals --pattern "apt-*-11-$year.jsonl.gz"; then
+          if gh release download raw-data --dir deals --pattern "apt-*-$year.jsonl.gz"; then
             python3 -m collector build --raw deals | tail -1
             python3 -m buildings enrich
           fi
-      - name: Look up 주차 with the key
+      - name: Publish
+        if: ${{ env.ON_MAIN == 'true' }}
         run: |
-          [ "$ON_MAIN" = true ] && set -- --limit 4500 || set -- --limit 40 --minutes 8
+          for name in buildings kapt-list shop-points; do
+            [ ! -f "raw/$name.jsonl.gz" ] || gh release upload raw-data "raw/$name.jsonl.gz" --clobber
+          done
+          gh workflow run publish.yml --ref main
+  lookups: # one answer at a time from the APIs, for hours
+    needs: files
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    concurrency:
+      group: buildings-${{ github.ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that this runner can reach the sources
+        id: check
+        run: python3 -m buildings check
+      - name: Try again on another runner
+        if: ${{ failure() && steps.check.conclusion == 'failure' && env.ON_MAIN == 'true' }}
+        run: sh .github/buildings-again.sh
+      - run: pip install -q -r buildings/requirements.txt
+      - name: Get earlier answers
+        run: sh .github/buildings-answers.sh
+      - name: Look up 주차 and 공급면적
+        run: |
+          [ "$ON_MAIN" = true ] && set -- --limit 4500 --minutes 280 || set -- --limit 45 --minutes 12
           python3 -m buildings collect "$@"
       - name: Publish
         if: ${{ env.ON_MAIN == 'true' }}
         run: |
-          gh release upload raw-data raw/buildings-11.jsonl.gz $(ls raw/kapt-11.jsonl.gz raw/register-11.jsonl.gz 2>/dev/null) --clobber
+          for name in kapt kapt-list kapt-base register supply buildings; do
+            [ ! -f "raw/$name.jsonl.gz" ] || gh release upload raw-data "raw/$name.jsonl.gz" --clobber
+          done
           gh workflow run publish.yml --ref main

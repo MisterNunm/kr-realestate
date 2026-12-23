@@ -2,7 +2,7 @@
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
   apply(el, props);
-  el.append(...children.flat().filter((c) => c != null && c !== false));
+  el.append(...children.flat(Infinity).filter((c) => c != null && c !== false));
   return el;
 }
 

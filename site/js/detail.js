@@ -1,6 +1,6 @@
 import { $, h } from './dom.js';
 import { loadDeals, loadRail } from './data.js';
-import { commuteTo, findStation, hasTransit, KEY_STATIONS } from './filter.js';
+import { commuteTo, findStation, hasTransit, KEY_STATIONS, tripTime } from './filter.js';
 import { priceChart } from './chart.js';
 import { area, areaShort, count, DEAL_NAMES, floorName, isoDate, money, nameOf, NONE, parking, TYPE_NAMES } from './format.js';
 
@@ -126,7 +126,7 @@ function commute(c, rail, dest) {
   const add = (name) => {
     const to = findStation(rail, name);
     const trip = to < 0 ? null : commuteTo(c, rail, to);
-    out.append(h('tr', {}, h('td', {}, name), h('td', { class: 'n' }, trip ? `${trip.total}분` : NONE),
+    out.append(h('tr', {}, h('td', {}, name), h('td', { class: 'n' }, trip ? tripTime(trip) : NONE),
       h('td', {}, trip ? route(trip, rail) : '')));
   };
   names.forEach(add);
@@ -142,10 +142,10 @@ function commute(c, rail, dest) {
     h('br'), form, rail.basis && h('p', { class: 'sub' }, rail.basis));
 }
 
-function route({ walk, ride, from, bus }, rail) {
+function route({ walk, ride, from, bus, estimated }, rail) {
   const station = rail.stations[from].name;
   const first = bus ? `${station}까지 버스 ${bus}번 이용 ${walk}분 (추정)` : `${station}까지 도보 ${walk}분`;
-  return ride ? `${first}, 열차 ${ride}분 (대기 포함)` : first;
+  return ride ? `${first}, 열차 ${ride}분 (${estimated ? '추정, ' : ''}대기 포함)` : first;
 }
 
 function buses(bus) {
@@ -153,7 +153,7 @@ function buses(bus) {
   const name = (r) => (r.every == null ? r.name : `${r.name} (${r.every}분)`);
   return h('div', {}, h('br'), h('div', { class: 'tablewrap wrap' }, h('table', {},
     h('thead', {}, h('tr', {}, h('th', {}, '가까운 정류장'), h('th', { class: 'n' }, '도보'), h('th', {}, '버스와 평일 배차 간격'))),
-    h('tbody', {}, bus.stops.map((x) => h('tr', {}, h('td', {}, x.name), h('td', { class: 'n' }, `${x.walk}분`), h('td', {}, x.routes.map(name).join(', '))))))),
+    h('tbody', {}, bus.stops.map((x) => h('tr', {}, h('td', {}, x.name), h('td', { class: 'n' }, `${x.walk}분`), h('td', {}, x.routes.map((r, i) => [i ? ', ' : '', h('span', { class: 'keep' }, name(r))]))))))),
   bus.basis && h('p', { class: 'sub' }, bus.basis));
 }
 
@@ -165,12 +165,13 @@ function headway(l) {
 function roads(road) {
   const near = road?.near ?? [];
   const drive = road?.drive ?? [];
-  if (!near.length && !drive.length) return h('p', { class: 'none' }, NONE);
+  if (!near.length && !drive.length) return h('p', { class: 'none' }, road?.note || NONE);
   const mins = (v) => (v == null ? '-' : `${v}분`);
   return h('div', {},
     near.length > 0 && h('p', {}, near.map((r) => `${r.name} ${count(r.m)}m`).join(' / ')),
-    drive.length > 0 && h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '도착지'), h('th', { class: 'n' }, '17-19시'), h('th', { class: 'n' }, '10-16시'))),
+    drive.length > 0 && h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '도착지'), h('th', { class: 'n' }, '17-19시 (추정)'), h('th', { class: 'n' }, '10-16시 (추정)'))),
       h('tbody', {}, drive.map((d) => h('tr', {}, h('td', {}, d.to), h('td', { class: 'n' }, mins(d.peak)), h('td', { class: 'n' }, mins(d.offpeak))))))),
+    road.note && h('p', {}, road.note),
     road.basis && h('p', { class: 'sub' }, road.basis));
 }
 

@@ -7,7 +7,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-from buildings import api, enrich, match
+import io
+import zipfile
+
+from buildings import api, enrich, match, places, supply
 
 
 def id_row(number, address, name, road, kind="1", built="2003-12-26", units="100"):
@@ -104,6 +107,15 @@ class Matching(unittest.TestCase):
         self.assertEqual(first["parking"]["total"], 120)
         self.assertIsNone(second["parking"])
 
+    def test_deal_counts_keep_types_apart(self):
+        table = {"cols": ["region", "complex", "sale_n12", "sale_avg"], "rows": [["11590", 0, 3, 9]]}
+        with tempfile.TemporaryDirectory() as folder:
+            for path in ("apt.json", "apt/11.json", "offi/11.json"):
+                os.makedirs(os.path.dirname(f"{folder}/summary/{path}"), exist_ok=True)
+                with open(f"{folder}/summary/{path}", "w") as file:
+                    json.dump(table, file)
+            self.assertEqual(enrich.deal_counts(folder), {("apt", "11590", 0): 3, ("offi", "11590", 0): 3})
+
 
 class Api(unittest.TestCase):
     def test_kapt(self):
@@ -114,6 +126,16 @@ class Api(unittest.TestCase):
         self.assertEqual(records[0]["parking"], {
             "total": 110, "above": 20, "below": 90, "units": 100, "source": "K-apt"})
         self.assertIsNone(records[1]["parking"])
+
+    def test_one_failed_sample_does_not_stop_the_run(self):
+        for working, expected in ({"kapt_base"}, True), (set(), False):
+            def answer(name):
+                return {"return_value": {}} if name in working else {"side_effect": api.ApiError("error 05")}
+            names = ("kapt_detail", "kapt_base", "kapt_list", "supply_table", "shared_uses")
+            client = mock.Mock()
+            client.items.side_effect = api.ApiError("error 05")
+            with mock.patch.multiple(api, **{n: mock.Mock(**answer(n)) for n in names}), mock.patch("builtins.print"):
+                self.assertEqual(api.smoke(client), expected)
 
     def test_busy_answers_are_tried_again(self):
         busy = b'{"OpenAPI_ServiceResponse":{"cmmMsgHeader":{"returnReasonCode": "04"}}}'
@@ -137,6 +159,73 @@ class Api(unittest.TestCase):
         self.assertEqual(api.register_spaces([], title), 15)
         self.assertEqual(api.register_spaces([{"totPkngCnt": 40}], title), 40)
         self.assertIsNone(api.register_spaces([], [{"indrAutoUtcnt": 0}]))
+
+
+class Capital(unittest.TestCase):
+    def test_changed_codes_match(self):
+        row = id_row("a", "인천광역시 서구 가상동 1", "하나아파트", "가상로 1")
+        row["필지고유번호"] = "2826010500100010000"
+        index = enrich.Index(match.from_id_file([row], {"28"}))
+        self.assertIsNotNone(index.find("28290", {
+            "type": "apt", "dong": "가상동", "jibun": "1", "name": "하나", "built": 2003}))
+
+    def test_kapt_names(self):
+        def record(name):
+            return {"type": "apt", "region": "41111", "dong": "가상동", "names": [name]}
+
+        def item(code, name):
+            return {"kaptCode": code, "kaptName": name, "bjdCode": "4111110100", "as3": "가상동", "as4": ""}
+
+        records = [record("풍림1차"), record("풍림2차"), record("하늘")]
+        match.add_kapt_list(records, [item("A", "수지풍림2차"), item("B", "수지풍림1차"), item("C", "바다")])
+        self.assertEqual([r.get("kapt") for r in records], ["B", "A", None])
+
+    def test_kapt_address(self):
+        rows = [id_row("a", "경기도 수원시 장안구 가상동 7", "하나", "가상로 7"),
+                id_row("b", "경기도 수원시 장안구 가상동 8", "두리", "가상로 8", built="1980-01-01", units="30")]
+        for row in rows:
+            row["필지고유번호"] = "4111110100100010000"
+        records = match.from_id_file(rows, {"41"})
+        base = {"kaptName": "새이름", "bjdCode": "4111110100", "kaptdaCnt": 100, "kaptUsedate": "20031226"}
+        counts = match.add_kapt_addresses(records, {
+            "A": {**base, "kaptAddr": "경기도 수원시 장안구 가상동 7 새이름", "doroJuso": None},
+            "B": {**base, "kaptAddr": "", "doroJuso": "경기도 수원시 장안구 가상로 8"}})
+        self.assertEqual(counts, {"address": 1, "no match": 1})
+        self.assertEqual(records[0]["kapt"], "A")
+
+    def test_shop_points(self):
+        text = ("시군구코드,지번주소,도로명,건물본번지,건물부번지,경도,위도\n"
+                "11590,서울특별시 동작구 가상동 1,서울특별시 동작구 가상로,1,,126.95,37.5\n"
+                "11590,서울특별시 동작구 가상동 1,서울특별시 동작구 가상로,1,0,126.952,37.5\n"
+                "26110,부산광역시 중구 가상동 1,부산광역시 중구 가상로,1,,129.0,35.1\n")
+        file = io.BytesIO()
+        with zipfile.ZipFile(file, "w") as archive:
+            archive.writestr("서울.csv", text)
+        spots = places.Places()
+        self.assertEqual(places.add_shops(spots, file.getvalue()), 2)
+        place = {"region": "11590", "dong": "가상동", "jibun": "1", "road": "없는길 3"}
+        self.assertEqual(spots.find(place), (37.5, 126.951))
+        with tempfile.TemporaryDirectory() as folder:
+            spots.save(f"{folder}/p.gz", "2026 8월")
+            self.assertEqual(places.Places.load(f"{folder}/p.gz", "2026 8월").find(place), (37.5, 126.951))
+            self.assertIsNone(places.Places.load(f"{folder}/p.gz", "2026 11월"))
+
+    def unit(self, ho, own, *shared):
+        return [{"mgmBldrgstPk": ho, "hoNm": ho, "exposPubuseGbCd": "1", "etcPurps": "아파트", "area": own}] + [
+            {"mgmBldrgstPk": ho, "hoNm": ho, "exposPubuseGbCd": "2", "etcPurps": use, "area": area}
+            for use, area in shared]
+
+    def test_supply(self):
+        shared = ("계단실,승강기", 20.0), ("벽체공유", 5.0), ("지하주차장", 40.0), ("관리사무소", 2.0)
+        self.assertEqual(supply.unit_supply(self.unit("1", 84.9, *shared)), (84.9, 109.9))
+        self.assertIsNone(supply.unit_supply(self.unit("1", 84.9, ("주차장", 40.0))))
+        table = supply.summarise([(1, self.unit("1", 84.9, *shared))], 5)
+        self.assertEqual(supply.for_areas(table, [59.9, 84.92]), [None, 109.9])
+        self.assertIsNone(supply.for_areas(table, [59.9]))
+
+    def test_pages(self):
+        self.assertEqual(supply.pages(90), [1])
+        self.assertEqual(supply.pages(1000), [1, 3, 5, 8, 10])
 
 
 if __name__ == "__main__":

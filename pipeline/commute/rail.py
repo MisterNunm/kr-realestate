@@ -157,8 +157,22 @@ def beside(trips, names):
     return found
 
 
-def rail_json(basis, trips, transfers, default_transfer, coordinates):
-    """The data/commute/rail.json contract. Every station needs a coordinate."""
+def resting_on(lines, trips, transfers, default_transfer, stations, minutes):
+    """Per station, the stations whose time would be different without the given lines."""
+    others, without = travel_minutes([t for t in trips if t.line not in lines], transfers, default_transfer)
+    index = {station: i for i, station in enumerate(stations)}
+    at = [index[station] for station in others]
+    compared = np.full_like(minutes, -1)
+    compared[np.ix_(at, at)] = without
+    np.fill_diagonal(compared, 0)
+    return [np.flatnonzero(row).tolist() for row in (compared != minutes) & (minutes >= 0)]
+
+
+def rail_json(basis, trips, transfers, default_transfer, coordinates, estimated=()):
+    """The data/commute/rail.json contract. Every station needs a coordinate.
+
+    estimated names the lines whose times are not from a timetable.
+    """
     stations, minutes = travel_minutes(trips, transfers, default_transfer)
     missing = [s for s in stations if s not in coordinates]
     if missing:
@@ -176,4 +190,5 @@ def rail_json(basis, trips, transfers, default_transfer, coordinates):
             for s in stations
         ],
         "minutes": [[None if m < 0 else int(m) for m in row] for row in minutes],
+        "estimated": resting_on(estimated, trips, transfers, default_transfer, stations, minutes),
     }

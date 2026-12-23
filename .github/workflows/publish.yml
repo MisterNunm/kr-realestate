@@ -45,7 +45,7 @@ jobs:
           /tmp/commute/bin/pip install -q -r pipeline/commute/requirements.txt
           mkdir -p site/data/commute
           gunzip -c raw/commute-rail.json.gz > site/data/commute/rail.json
-          /tmp/commute/bin/python -m pipeline.commute.enrich site/data raw/commute-roads.json.gz
+          /tmp/commute/bin/python -m pipeline.commute.enrich site/data raw/commute-roads.json.gz $(ls raw/commute-bus.json.gz 2>/dev/null)
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

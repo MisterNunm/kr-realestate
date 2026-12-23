@@ -2,10 +2,16 @@
 
 import argparse
 import collections
+import math
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 
-from . import api, enrich, match
+from collector.regions import SIDO
+
+from . import api, enrich, match, regions
+
+OLD_FILE = "raw/buildings-11.jsonl.gz"  # 서울 only, until the first 수도권 run
 
 
 def report(records):
@@ -16,8 +22,8 @@ def report(records):
         if record["type"] == "apt":
             units = record["units"] or (record["parking"] or {}).get("units") or 0
             size = "300+" if units >= 300 else "150-299" if units >= 150 else "50-149" if units >= 50 else "1-49"
-            groups[f"apt {size} 세대"].append(record)
-            groups[f"apt {record['gu']}"].append(record)
+            groups[f"apt {SIDO[record['region'][:2]][0]} {size} 세대"].append(record)
+            groups[f"apt {SIDO[record['region'][:2]][0]}"].append(record)
     print(f"{'group':<18}{'단지':>7}{'parking':>9}{'by 세대':>9}{'coords':>9}{'school':>9}")
     for name, group in sorted(groups.items()):
         def share(field, weight=lambda r: 1):
@@ -28,57 +34,131 @@ def report(records):
               f"{share('lat'):>9.1%}{share('school'):>9.1%}")
 
 
-def add_api_parking(client, records, folder, limit, minutes):
+def lots_of(records):
+    return [" ".join(api.lot_params(r).values()) for r in records]
+
+
+def look_up(client, records, folder, limit, minutes):
+    """Fill the caches from both APIs at the same time. They have separate daily limits.
+
+    서울 comes first, then the biggest 단지. 빌라 wait for phase 3.
+    """
     start = time.monotonic()
-    # 단지 without 주차 first. The rest only gain the 지상/지하 split.
-    codes = [r["kapt"] for r in sorted(records, key=lambda r: r["parking"] is not None) if r.get("kapt")]
-    api.apply_kapt(records, api.fill(f"{folder}/kapt-11.jsonl.gz", codes,
-                                     lambda code: api.kapt_detail(client, code), limit,
-                                     start + minutes * 30, workers=2))
-    # Biggest 단지 first. 빌라 wait for phase 3 because there are 90,000 of them.
-    missing = [r for r in records if r["type"] == "apt" and not r["parking"] and api.lot_params(r)]
-    missing.sort(key=lambda r: -(r["units"] or 0))
-    lots = [" ".join(api.lot_params(r).values()) for r in missing]
-    api.apply_register(records, api.fill(f"{folder}/register-11.jsonl.gz", lots,
-                                         lambda lot: api.register(client, lot), limit,
-                                         start + minutes * 60))
+    ranked = sorted((r for r in records if r["type"] == "apt"),
+                    key=lambda r: (r["region"][:2] != "11", -(r["units"] or 0)))
+
+    def kapt():
+        # 단지 without 주차 first. The rest only gain the 지상/지하 split.
+        codes = [r["kapt"] for r in sorted(ranked, key=lambda r: r["parking"] is not None) if r.get("kapt")]
+        api.fill(f"{folder}/kapt.jsonl.gz", codes, lambda code: api.kapt_detail(client, code),
+                 limit, start + minutes * 60, workers=2, old=f"{folder}/kapt-11.jsonl.gz")
+
+    def register():
+        # Without K-apt first: for the others the K-apt lookup may already be enough.
+        missing = [r for r in ranked if not r["parking"] and api.lot_params(r)]
+        missing.sort(key=lambda r: bool(r.get("kapt")))
+        api.fill(f"{folder}/register.jsonl.gz", lots_of(missing), lambda lot: api.register(client, lot),
+                 limit, start + minutes * 36, old=f"{folder}/register-11.jsonl.gz")
+        api.fill(f"{folder}/supply.jsonl.gz", lots_of(r for r in ranked if api.lot_params(r)),
+                 lambda lot: api.supply_table(client, lot), limit // 3, start + minutes * 60)
+
+    with ThreadPoolExecutor(2) as pool:
+        for job in [pool.submit(kapt), pool.submit(register)]:
+            job.result()
+
+
+def apply_caches(records, folder):
+    """Use every answer collected so far. K-apt wins over 건축물대장."""
+    def cache(name):
+        return api.read_cache(f"{folder}/{name}.jsonl.gz") or api.read_cache(f"{folder}/{name}-11.jsonl.gz")
+    api.apply_kapt(records, cache("kapt"))
+    api.apply_register(records, cache("register"))
+    tables = cache("supply")
+    for record in records:
+        if api.lot_params(record):
+            record["supply"] = tables.get(" ".join(api.lot_params(record).values())) or None
+    print("supply known for", sum(bool(r.get("supply")) for r in records), "단지")
 
 
 def collect(path, limit, minutes):
     key = os.environ.get("DATA_GO_KR_KEY", "").strip()
     print("DATA_GO_KR_KEY:", "set" if key else "missing, so only the public files are used")
-    client = api.Client(key)
+    client, folder = api.Client(key), os.path.dirname(path) or "."
+    start = time.monotonic()
     if key and limit and not (client.reachable() and api.smoke(client)):
         raise SystemExit("The APIs do not answer properly from this machine. Run the workflow again.")
-    from . import schools, sources  # needs requirements.txt
+    from . import places, schools, sources  # needs requirements.txt
 
-    name, raw = sources.portal_file(sources.ID_FILE)
-    records = match.from_id_file(sources.rows(raw), {"11"})
-    print(f"{name}: {len(records)} records in 서울")
+    def file(dataset):
+        name, raw = sources.portal_file(dataset)
+        print(name)
+        return raw
+
+    records = match.from_id_file(sources.rows(file(sources.ID_FILE)), set(regions.SIDO))
+    seoul_records = [r for r in records if r["region"][:2] == "11"]
+    before = len(seoul_records)
     seoul = sources.seoul_list()
     if len(seoul) < 2000:
         raise RuntimeError(f"the Seoul list has only {len(seoul)} rows")
-    print(f"서울시 공동주택 아파트 정보: {len(seoul)} rows,",
-          sum(bool(match.number(r["주차대수"])) for r in seoul), "with 주차대수")
-    print("matched by", dict(match.add_seoul(records, seoul)))
+    print(f"서울시 공동주택 아파트 정보: {len(seoul)} rows, matched by",
+          dict(match.add_seoul(seoul_records, seoul)))
+    records += seoul_records[before:]
 
-    name, zipped = sources.portal_file(sources.ZONE_FILE)
-    zones = schools.Zones(zipped, sources.portal_standard(sources.LINK_TABLE))
-    linked = sum(bool(zones.schools.get(r["HAKGUDO_ID"])) for r in zones.records)
-    print(f"{name}: {len(zones.records)} zones in 수도권, {linked} linked to a school")
+    if key:
+        codes = [c for sido in ("28", "41") for c in SIDO[sido][1]]
+        codes += [c for group in regions.GROUPS.values() for c in group if c not in codes]
+        lists = api.fill(f"{folder}/kapt-list.jsonl.gz", codes, lambda code: api.kapt_list(client, code),
+                         len(codes), time.monotonic() + 1200, workers=2)
+        print("K-apt list:", dict(match.add_kapt_list(records, [i for v in lists.values() for i in v])))
+        used = {r["kapt"] for r in records if r.get("kapt")}
+        left = [i["kaptCode"] for v in lists.values() for i in v if i["kaptCode"] not in used]
+        bases = api.fill(f"{folder}/kapt-base.jsonl.gz", left, lambda code: api.kapt_base(client, code),
+                         limit, time.monotonic() + minutes * 24, workers=2)
+        print("K-apt by address:", dict(match.add_kapt_addresses(records, bases)))
+
+    spots = places.Places()
+    if places.add_address_files(spots, folder):
+        print("address file:", spots.apply(records, ("apt", "villa")))
+    info = sources.portal_info(sources.SHOPS)
+    shops = places.Places.load(f"{folder}/shop-points.jsonl.gz", info[0])
+    if not shops:  # a new file four times a year, and a slow download
+        shops = places.Places()
+        used = places.add_shops(shops, sources.portal_file(sources.SHOPS, info)[1])
+        shops.save(f"{folder}/shop-points.jsonl.gz", info[0])
+        print(f"{info[0]}: {used} shops used")
+    print("shop points:", len(shops.points))
+    check_places(records, shops)
+    print("located by shops:", shops.apply(records, ("apt", "villa")))
+
+    zones = schools.Zones(file(sources.ZONE_FILE), sources.portal_standard(sources.LINK_TABLE))
     for record in records:
         if record["lat"]:
             record["school"] = zones.at(record["lat"], record["lng"])
-    if key:
-        add_api_parking(client, records, os.path.dirname(path) or ".", limit, minutes)
+    apply_caches(records, folder)
+    if key and limit:
+        look_up(client, records, folder, limit, minutes - (time.monotonic() - start) / 60)
+        apply_caches(records, folder)
     report(records)
     enrich.save(path, records)
+
+
+def check_places(records, spots):
+    """Where the Seoul list has a point too, how far off is the shop point?"""
+    far = []
+    for record in records:
+        point = record["lat"] and spots.find(record)
+        if point:
+            far.append(math.hypot((point[0] - record["lat"]) * 111_000, (point[1] - record["lng"]) * 88_000))
+    if far:
+        far.sort()
+        print(f"shop points against the Seoul list: {len(far)} 단지, half within {far[len(far) // 2]:.0f} m,",
+              f"90% within {far[len(far) * 9 // 10]:.0f} m, {sum(d > 500 for d in far)} over 500 m")
 
 
 def main():
     parser = argparse.ArgumentParser(prog="buildings")
     parser.add_argument("command", choices=["check", "collect", "enrich"])
-    parser.add_argument("--file", default="raw/buildings-11.jsonl.gz")
+    parser.add_argument("--file", default="raw/buildings.jsonl.gz")
     parser.add_argument("--data", default="site/data")
     parser.add_argument("--limit", type=int, default=4500, help="most lookups per API and run")
     parser.add_argument("--minutes", type=float, default=240, help="stop the lookups after this long")
@@ -89,6 +169,8 @@ def main():
             raise SystemExit("This machine cannot reach the Korean sites.")
     elif args.command == "collect":
         collect(args.file, args.limit, args.minutes)
+    elif args.command == "enrich" and not os.path.exists(args.file) and os.path.exists(OLD_FILE):
+        enrich.enrich(args.data, enrich.load(OLD_FILE))
     elif not os.path.exists(args.file):
         print(f"{args.file} does not exist yet, so building info stays empty")
     else:
