@@ -1,0 +1,32 @@
+name: Check taxi speeds
+on:
+  push:
+    paths: [".github/workflows/speed-probe.yml"]
+permissions:
+  contents: read
+jobs:
+  speeds:
+    # data.go.kr does not answer every GitHub machine, so try a few
+    strategy:
+      matrix: {attempt: [1, 2, 3]}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: curl -sS -m 25 -o /dev/null -w "%{http_code} in %{time_total}s\n" https://www.data.go.kr/data/15069020/fileData.do
+      - run: |
+          cat > probe.py <<'P'
+          import io, zipfile
+          from buildings.sources import portal_file, decode
+          name, raw = portal_file("15069020")
+          print(name, len(raw), raw[:4])
+          parts = [("file", raw)]
+          if raw[:2] == b"PK":
+              z = zipfile.ZipFile(io.BytesIO(raw))
+              parts = [(i.filename, z.read(i)) for i in z.infolist()]
+          for part, data in parts:
+              lines = decode(data).splitlines()
+              print(part, len(data), len(lines))
+              print("\n".join(lines[:6]))
+          P
+          python3 probe.py
