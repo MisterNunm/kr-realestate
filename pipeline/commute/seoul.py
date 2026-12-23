@@ -104,7 +104,10 @@ def weekday_rows(path):
 
 
 def transfer_minutes(path):
-    """Median walk per (station, from line, to line) over all car positions, and the overall median."""
+    """Median walk per (station, from line, to line) over all car positions, and the overall median.
+
+    A transfer listed in one direction only is used for both.
+    """
     seen = defaultdict(list)
     for row in read(path, "cp949"):
         if not row["소요시간"]:
@@ -113,6 +116,8 @@ def transfer_minutes(path):
         origin, target = line_name(row["환승시작 호선"]), line_name(row["환승종료 호선"])
         seen[station_name(row["환승시작역"], origin), origin, target].append(int(minutes) + int(seconds) / 60)
     walks = {key: median(values) for key, values in seen.items()}
+    for (station, origin, target), minutes in list(walks.items()):
+        walks.setdefault((station, target, origin), minutes)
     return walks, median(walks.values())
 
 

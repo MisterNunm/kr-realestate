@@ -78,7 +78,8 @@ def test_seoul_loader(tmp_path):
     transfers = tmp_path / "transfers.csv"
     transfers.write_text("환승시작역,환승시작 호선,환승종료역,환승종료 호선,소요시간\n이수,7,총신대입구,4,03:30\n"
                          "이수,7,총신대입구,4,04:30\n이수,7,총신대입구,4,\n", encoding="cp949")
-    assert seoul.transfer_minutes(transfers) == ({("총신대입구(이수)역", "7호선", "4호선"): 4}, 4)
+    assert seoul.transfer_minutes(transfers) == (
+        {("총신대입구(이수)역", "7호선", "4호선"): 4, ("총신대입구(이수)역", "4호선", "7호선"): 4}, 4)
     stations = tmp_path / "stations.csv"
     stations.write_text("역사명,호선,위도,경도\n양평,5호선,37.5,126.8\n양평,중앙선,37.4,127.4\n회기,중앙선,37.6,127.0\n"
                         "뚝섬유원지,7호선,37.53,127.06\n", encoding="cp949")
