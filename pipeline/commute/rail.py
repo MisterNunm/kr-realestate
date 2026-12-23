@@ -19,8 +19,9 @@ UNREACHABLE = np.inf
 
 @dataclass
 class Trip:
-    id: str
+    id: tuple
     line: str
+    direction: str
     stops: list = field(default_factory=list)  # (station, arrival, departure)
 
 
@@ -39,7 +40,7 @@ def parse_time(text):
 
 
 def build_trips(rows):
-    """Group (trip id, line, station, arrival, departure) rows into ordered trips.
+    """Group ((direction, train), line, station, arrival, departure) rows into ordered trips.
 
     First stops have no arrival and last stops no departure. Rows with neither
     are dropped, as are trips left with fewer than two stops.
@@ -55,7 +56,7 @@ def build_trips(rows):
     for (trip_id, line), stops in grouped.items():
         stops.sort(key=lambda s: (s[1], s[2]))
         if len(stops) >= 2:
-            trips.append(Trip(trip_id, line, stops))
+            trips.append(Trip(trip_id, line, trip_id[0], stops))
     return trips
 
 
@@ -126,14 +127,14 @@ def travel_minutes(trips, transfers, default_transfer, starts=MORNING_STARTS):
 def headways(trips):
     """Minutes between trains per (station, line): {'peak': n or None, 'offpeak': n or None}.
 
-    Direction is the next station served, and the busiest one is reported.
+    The busier direction is reported. Express and local trains count together.
     """
     counts = defaultdict(lambda: defaultdict(lambda: [0, 0]))
     for trip in trips:
-        for here, there in zip(trip.stops, trip.stops[1:]):
+        for here in trip.stops[:-1]:
             for i, (begin, end) in enumerate((PEAK, OFFPEAK)):
                 if begin <= here[2] < end:
-                    counts[here[0], trip.line][there[0]][i] += 1
+                    counts[here[0], trip.line][trip.direction][i] += 1
         counts[trip.stops[-1][0], trip.line]  # a terminus with arrivals only still gets an entry
     result = {}
     for platform, directions in counts.items():

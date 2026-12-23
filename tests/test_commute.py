@@ -2,6 +2,7 @@
 
 import pytest
 
+from pipeline.commute import seoul
 from pipeline.commute.nearby import nearest_stations
 from pipeline.commute.rail import build_trips, headways, parse_time, rail_json, travel_minutes
 from pipeline.commute.roads import Link, MainRoads, Network
@@ -12,7 +13,7 @@ def line(name, stations, first, every, count, hop=5):
     for n in range(count):
         for i, station in enumerate(stations):
             at = first + n * every + i * hop
-            rows.append((f"{name}{n}", name, station, at if i else None, at if i < len(stations) - 1 else None))
+            rows.append((("out", n), name, station, at if i else None, at if i < len(stations) - 1 else None))
     return rows
 
 
@@ -41,7 +42,7 @@ def test_transfer_walk_can_miss_a_train():
 
 
 def test_staying_aboard_needs_no_transfer_time():
-    rows = [("x", "A", "a", None, 420), ("x", "A", "b", 425, 425), ("x", "A", "c", 425, 426), ("x", "A", "d", 430, None)]
+    rows = [(("out", 1), "A", "a", None, 420), (("out", 1), "A", "b", 425, 425), (("out", 1), "A", "c", 425, 426), (("out", 1), "A", "d", 430, None)]
     stations, minutes = travel_minutes(build_trips(rows), {}, 9, starts=[420])
     assert minutes[stations.index("a")][stations.index("d")] == 10
 
@@ -50,6 +51,37 @@ def test_headways_and_terminus():
     result = headways(build_trips(line("A", ["a", "b"], 360, 10, 60)))
     assert result["a", "A"] == {"peak": 10.0, "offpeak": 10.0}
     assert result["b", "A"] == {"peak": None, "offpeak": None}
+
+
+def test_headway_counts_express_and_local_together():
+    local = line("A", ["a", "b", "c"], 360, 10, 60)
+    express = [((d, n + 100), l, s, x, y) for (d, n), l, s, x, y in line("A", ["a", "c"], 365, 10, 60)]
+    assert headways(build_trips(local + express))["a", "A"]["peak"] == 5.0
+
+
+def test_seoul_loader(tmp_path):
+    timetable = tmp_path / "timetable.csv"
+    head = "ROWNUM,LINE,SI_ID,STATION_NM,WEEKTAG,INOUTTAG,GUBHANG,TRAIN_NO,STT,EDT,ST_STT_NM,ED_STT_NM"
+    timetable.write_text("\n".join([
+        head,
+        "1,4,1,총신대입구,DAY,UP,0,T1,00:00:00,08:00:00,x,x",
+        "2,4,2,서울역,DAY,UP,0,T1,24:05:00,,x,x",
+        "3,4,2,서울역,SAT,UP,0,T1,08:05:00,,x,x",
+    ]), encoding="utf-8-sig")
+    assert list(seoul.weekday_rows(timetable)) == [
+        (("UP", "T1"), "4호선", "총신대입구(이수)역", None, 480),
+        (("UP", "T1"), "4호선", "서울역", 1445, None),
+    ]
+    transfers = tmp_path / "transfers.csv"
+    transfers.write_text("환승시작역,환승시작 호선,환승종료역,환승종료 호선,소요시간\n이수,7,총신대입구,4,03:30\n"
+                         "이수,7,총신대입구,4,04:30\n이수,7,총신대입구,4,\n", encoding="cp949")
+    assert seoul.transfer_minutes(transfers) == ({("총신대입구(이수)역", "7호선", "4호선"): 4}, 4)
+    stations = tmp_path / "stations.csv"
+    stations.write_text("역사명,호선,위도,경도\n양평,5호선,37.5,126.8\n양평,중앙선,37.4,127.4\n회기,중앙선,37.6,127.0\n"
+                        "뚝섬유원지,7호선,37.53,127.06\n", encoding="cp949")
+    platforms = {("양평역", "5호선"), ("회기역", "1호선"), ("자양역", "7호선")}
+    assert seoul.station_coordinates(stations, platforms) == {
+        "양평역": (37.5, 126.8), "회기역": (37.6, 127.0), "자양역": (37.53, 127.06)}
 
 
 def test_rail_json_shape_and_missing_coordinates():
