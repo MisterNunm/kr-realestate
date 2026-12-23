@@ -7,7 +7,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-from buildings import api, enrich, match
+import io
+import zipfile
+
+from buildings import api, enrich, match, places, supply
 
 
 def id_row(number, address, name, road, kind="1", built="2003-12-26", units="100"):
@@ -137,6 +140,56 @@ class Api(unittest.TestCase):
         self.assertEqual(api.register_spaces([], title), 15)
         self.assertEqual(api.register_spaces([{"totPkngCnt": 40}], title), 40)
         self.assertIsNone(api.register_spaces([], [{"indrAutoUtcnt": 0}]))
+
+
+class Capital(unittest.TestCase):
+    def test_changed_codes_match(self):
+        row = id_row("a", "인천광역시 서구 가상동 1", "하나아파트", "가상로 1")
+        row["필지고유번호"] = "2826010500100010000"
+        index = enrich.Index(match.from_id_file([row], {"28"}))
+        self.assertIsNotNone(index.find("28290", {
+            "type": "apt", "dong": "가상동", "jibun": "1", "name": "하나", "built": 2003}))
+
+    def test_kapt_names(self):
+        def record(name):
+            return {"type": "apt", "region": "41111", "dong": "가상동", "names": [name]}
+
+        def item(code, name):
+            return {"kaptCode": code, "kaptName": name, "bjdCode": "4111110100", "as3": "가상동", "as4": ""}
+
+        records = [record("풍림1차"), record("풍림2차"), record("하늘")]
+        match.add_kapt_list(records, [item("A", "수지풍림2차"), item("B", "수지풍림1차"), item("C", "바다")])
+        self.assertEqual([r.get("kapt") for r in records], ["B", "A", None])
+
+    def test_shop_points(self):
+        text = ("시군구코드,지번주소,도로명,건물본번지,건물부번지,경도,위도\n"
+                "11590,서울특별시 동작구 가상동 1,서울특별시 동작구 가상로,1,,126.95,37.5\n"
+                "11590,서울특별시 동작구 가상동 1,서울특별시 동작구 가상로,1,0,126.952,37.5\n"
+                "26110,부산광역시 중구 가상동 1,부산광역시 중구 가상로,1,,129.0,35.1\n")
+        file = io.BytesIO()
+        with zipfile.ZipFile(file, "w") as archive:
+            archive.writestr("서울.csv", text)
+        spots = places.Places()
+        self.assertEqual(places.add_shops(spots, file.getvalue()), 2)
+        place = {"region": "11590", "dong": "가상동", "jibun": "1", "road": "없는길 3"}
+        self.assertEqual(spots.find(place), (37.5, 126.951))
+
+    def unit(self, ho, own, *shared):
+        return [{"mgmBldrgstPk": ho, "hoNm": ho, "exposPubuseGbCd": "1", "etcPurps": "아파트", "area": own}] + [
+            {"mgmBldrgstPk": ho, "hoNm": ho, "exposPubuseGbCd": "2", "etcPurps": use, "area": area}
+            for use, area in shared]
+
+    def test_supply(self):
+        shared = ("계단실,승강기", 20.0), ("벽체공유", 5.0), ("지하주차장", 40.0), ("관리사무소", 2.0)
+        self.assertEqual(supply.unit_supply(self.unit("1", 84.9, *shared)), (84.9, 109.9))
+        self.assertIsNone(supply.unit_supply(self.unit("1", 84.9, ("주차장", 40.0))))
+        table = supply.summarise([(1, self.unit("1", 84.9, *shared))], 5)
+        self.assertEqual(supply.for_areas(table, [59.9, 84.92]), [None, 109.9])
+        self.assertIsNone(supply.for_areas(table, [59.9]))
+
+    def test_pages(self):
+        self.assertEqual(supply.pages(90), [1])
+        self.assertEqual(supply.pages(1000), [1, 3, 5, 8, 10])
 
 
 if __name__ == "__main__":

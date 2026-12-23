@@ -3,6 +3,8 @@
 import collections
 import re
 
+from .regions import group
+
 KINDS = {"1": "apt", "2": "villa", "3": "villa"}  # 아파트, 연립, 다세대
 
 
@@ -35,6 +37,54 @@ def split_address(address):
     while cut < len(parts) - 1 and re.search(r"[시군구]$", parts[cut]):
         cut += 1
     return " ".join(parts[1:cut]), " ".join(parts[cut:]), lot
+
+
+def digits(name):
+    return sorted(re.findall(r"\d+", name))
+
+
+def add_kapt_list(records, listed):
+    """Give records the K-apt 단지코드 of the list API, by 동 and name.
+
+    A name inside the other name counts too ("풍림1차" and "수지풍림1차"), if the
+    numbers agree and only one 단지 on each side fits.
+    """
+    by_dong = collections.defaultdict(list)
+    for record in records:
+        if record["type"] == "apt" and not record.get("kapt"):
+            by_dong[group(record["region"]), record["dong"]].append(record)
+    rest = collections.defaultdict(list)
+    counts = collections.Counter()
+    used = {record["kapt"] for record in records if record.get("kapt")}
+    for item in listed:
+        if item["kaptCode"] in used:
+            continue
+        place = group(item["bjdCode"][:5]), " ".join(filter(None, (item.get("as3"), item.get("as4"))))
+        name = norm(item["kaptName"])
+        same = [r for r in by_dong[place] if not r.get("kapt") and name in {norm(n) for n in r["names"]}]
+        if len(same) == 1:
+            same[0]["kapt"] = item["kaptCode"]
+            counts["same name"] += 1
+        else:
+            rest[place].append((name, item["kaptCode"]))
+
+    def alike(record, name):
+        return any(len(short) >= 2 and short in long and digits(short) == digits(long)
+                   for other in {norm(n) for n in record["names"]}
+                   for short, long in [sorted((other, name), key=len)])
+
+    for place, items in rest.items():
+        free = [r for r in by_dong[place] if not r.get("kapt")]
+        pairs = [(record, code) for name, code in items for record in free if alike(record, name)]
+        per_record = collections.Counter(id(record) for record, _ in pairs)
+        per_code = collections.Counter(code for _, code in pairs)
+        for record, code in pairs:
+            if per_record[id(record)] == 1 and per_code[code] == 1:
+                record["kapt"] = code
+                counts["similar name"] += 1
+    counts["listed"] = len(listed)
+    counts["left"] = sum(map(len, rest.values())) - counts["similar name"]
+    return counts
 
 
 def from_id_file(rows, regions):

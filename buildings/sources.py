@@ -4,6 +4,7 @@ import csv
 import http.cookiejar
 import io
 import json
+import os
 import re
 import time
 import urllib.error
@@ -14,6 +15,7 @@ PORTAL = "https://www.data.go.kr"
 ID_FILE = "15106861"  # 한국부동산원_공동주택 단지 식별정보_기본정보
 ZONE_FILE = "15159265"  # 한국교육시설안전원_초등학교통학구역
 LINK_TABLE = "15021158"  # 전국학교학구도연계정보표준데이터
+SHOPS = "15083033"  # 소상공인시장진흥공단_상가(상권)정보
 SEOUL_LIST = "OA-15818"  # 서울시 공동주택 아파트 정보
 
 _opener = urllib.request.build_opener(
@@ -59,8 +61,16 @@ def rows(raw):
             for row in csv.DictReader(io.StringIO(decode(raw), newline=""))]
 
 
-def portal_file(dataset):
-    """Return (name, bytes) of the newest file of a data.go.kr dataset."""
+def portal_file(dataset, keep=None):
+    """Return (name, bytes) of the newest file of a data.go.kr dataset.
+
+    With `keep`, a second call in the same run reads the copy in that folder.
+    """
+    path = os.path.join(keep, dataset) if keep else None
+    if path and os.path.exists(path):
+        with open(path, "rb") as file:
+            name, raw = file.read().split(b"\n", 1)
+        return name.decode(), raw
     page = fetch(f"{PORTAL}/data/{dataset}/fileData.do").decode("utf-8")
     detail = re.search(rf"fn_fileDataDown\('{dataset}', *'([^']+)'", page)
     if not detail:
@@ -70,7 +80,12 @@ def portal_file(dataset):
     raw = fetch(f"{PORTAL}/cmm/cmm/fileDownload.do", {
         "atchFileId": info["atchFileId"], "fileDetailSn": info["fileDetailSn"],
         "insertDataPrcus": "N"})
-    return info["dataSetFileDetailInfo"]["dataNm"], raw
+    name = info["dataSetFileDetailInfo"]["dataNm"]
+    if path:
+        os.makedirs(keep, exist_ok=True)
+        with open(path, "wb") as file:
+            file.write(name.encode() + b"\n" + raw)
+    return name, raw
 
 
 def portal_standard(dataset):
