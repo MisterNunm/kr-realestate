@@ -1,8 +1,8 @@
 import { $, h } from './dom.js';
 import { loadDeals, loadRail } from './data.js';
-import { commuteTo, findStation, KEY_STATIONS } from './filter.js';
+import { commuteTo, findStation, hasTransit, KEY_STATIONS } from './filter.js';
 import { priceChart } from './chart.js';
-import { area, areaShort, count, DEAL_NAMES, floorName, isoDate, money, NONE, parking, TYPE_NAMES } from './format.js';
+import { area, areaShort, count, DEAL_NAMES, floorName, isoDate, money, nameOf, NONE, parking, TYPE_NAMES } from './format.js';
 
 const PAGE = 50;
 const dialog = $('detail');
@@ -26,7 +26,7 @@ export async function openDetail({ c, b, region, type, coverage, deal, areaIndex
 
   dialog.replaceChildren(
     h('div', { class: 'd-head' },
-      h('div', {}, h('h2', { id: 'd-name' }, c.name), h('p', { class: 'sub' }, `${TYPE_NAMES[type]} / ${address}`)),
+      h('div', {}, h('h2', { id: 'd-name' }, nameOf(c)), h('p', { class: 'sub' }, `${TYPE_NAMES[type]} / ${address}`)),
       h('button', { type: 'button', onclick: () => dialog.close() }, '닫기')),
     h('div', { class: 'd-body' },
       h('dl', { class: 'facts' },
@@ -43,7 +43,7 @@ export async function openDetail({ c, b, region, type, coverage, deal, areaIndex
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
 
-  if (c.commute?.stations?.length) {
+  if (hasTransit(c)) {
     commuteBox.replaceChildren(h('p', { class: 'none' }, '불러오는 중'));
     loadRail().then((rail) => commute(c, rail, dest),
       () => h('p', { class: 'none' }, '통근 자료를 불러오지 못했습니다.')).then((el) => commuteBox.replaceChildren(el));
@@ -118,7 +118,7 @@ function dealTable(deals, c) {
 
 function commute(c, rail, dest) {
   const near = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '가까운 역'), h('th', { class: 'n' }, '도보'), h('th', {}, '노선과 배차 간격'))),
-    h('tbody', {}, c.commute.stations.map(([i, walk]) => h('tr', {}, h('td', {}, rail.stations[i].name), h('td', { class: 'n' }, `${walk}분`),
+    h('tbody', {}, (c.commute.stations ?? []).map(([i, walk]) => h('tr', {}, h('td', {}, rail.stations[i].name), h('td', { class: 'n' }, `${walk}분`),
       h('td', {}, rail.stations[i].lines.map(headway).join(' / '))))));
   const out = h('tbody');
   const fullName = (name) => rail.stations[findStation(rail, name)]?.name ?? name;
@@ -127,7 +127,7 @@ function commute(c, rail, dest) {
     const to = findStation(rail, name);
     const trip = to < 0 ? null : commuteTo(c, rail, to);
     out.append(h('tr', {}, h('td', {}, name), h('td', { class: 'n' }, trip ? `${trip.total}분` : NONE),
-      h('td', {}, trip ? `${rail.stations[trip.from].name}까지 도보 ${trip.walk}분, 열차 ${trip.ride}분 (대기 포함)` : '')));
+      h('td', {}, trip ? route(trip, rail) : '')));
   };
   names.forEach(add);
   const input = h('input', { list: 'stations', placeholder: '다른 역 이름', 'aria-label': '다른 도착역' });
@@ -137,9 +137,24 @@ function commute(c, rail, dest) {
     if (name && !names.includes(name)) { names.push(name); add(name); }
     input.value = '';
   } }, input, h('button', {}, '도착역 추가'));
-  return h('div', {}, h('div', { class: 'tablewrap' }, near), h('br'),
-    h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '도착역'), h('th', { class: 'n' }, '평일 아침 소요'), h('th', {}, '경로'))), out)),
+  return h('div', {}, c.commute.stations?.length > 0 && h('div', { class: 'tablewrap' }, near), buses(c.commute.bus), h('br'),
+    h('div', { class: 'tablewrap wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '도착역'), h('th', { class: 'n' }, '평일 아침 소요'), h('th', {}, '경로'))), out)),
     h('br'), form, rail.basis && h('p', { class: 'sub' }, rail.basis));
+}
+
+function route({ walk, ride, from, bus }, rail) {
+  const station = rail.stations[from].name;
+  const first = bus ? `${station}까지 버스 ${bus}번 이용 ${walk}분 (추정)` : `${station}까지 도보 ${walk}분`;
+  return ride ? `${first}, 열차 ${ride}분 (대기 포함)` : first;
+}
+
+function buses(bus) {
+  if (!bus?.stops?.length) return null;
+  const name = (r) => (r.every == null ? r.name : `${r.name} (${r.every}분)`);
+  return h('div', {}, h('br'), h('div', { class: 'tablewrap wrap' }, h('table', {},
+    h('thead', {}, h('tr', {}, h('th', {}, '가까운 정류장'), h('th', { class: 'n' }, '도보'), h('th', {}, '버스와 평일 배차 간격'))),
+    h('tbody', {}, bus.stops.map((x) => h('tr', {}, h('td', {}, x.name), h('td', { class: 'n' }, `${x.walk}분`), h('td', {}, x.routes.map(name).join(', '))))))),
+  bus.basis && h('p', { class: 'sub' }, bus.basis));
 }
 
 function headway(l) {
@@ -161,9 +176,9 @@ function roads(road) {
 
 // 호가 and reviews are linked, never copied: see docs/PLAN.md phase 4.
 function links(c, address) {
-  const q = `${c.dong} ${c.name}`;
+  const q = c.name ? `${c.dong} ${c.name}` : address;
   const hasPoint = c.lat != null && c.lng != null;
-  const place = `${encodeURIComponent(c.name.replaceAll(',', ' '))},${c.lat},${c.lng}`;
+  const place = `${encodeURIComponent(nameOf(c).replaceAll(',', ' '))},${c.lat},${c.lng}`;
   return h('div', { class: 'links' },
     link('네이버에서 매물 찾기', naver(`${q} 매물`)),
     link('네이버에서 호갱노노 리뷰 찾기', naver(`호갱노노 ${q}`)),

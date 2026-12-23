@@ -32,7 +32,8 @@ export function make(out, { enriched = true } = {}) {
         built: int(1985, 2024), areas, ...(known && { supply: areas.map((m) => +(m * 1.32).toFixed(2)) }),
         parking: known ? { total: int(200, 900), above: null, below: int(100, 200), units: int(200, 700), source: '시험 자료' } : null,
         school: known ? { names: i % 7 ? ['시험초등학교'] : ['시험초등학교', '예시초등학교'], basis: '시험 자료' } : null,
-        commute: known ? { stations: [[3 + (i % 3), int(3, 15)], [3 + ((i + 1) % 3), int(10, 25)]] } : null,
+        commute: known ? { stations: [[3 + (i % 3), int(3, 15)], [3 + ((i + 1) % 3), int(10, 25)]],
+          bus: i % 2 ? { stops: [{ name: '시험정류장', walk: 3, routes: [{ name: '시험1', every: 8 }, { name: '시험2', every: null }] }], stations: [[1, 14, '시험1']], basis: '시험 자료' } : null } : null,
         road: known ? { near: [{ name: '시험대로', m: int(50, 900) }], drive: [{ to: '강남역', peak: int(30, 60), offpeak: int(15, 29) }], basis: '시험 자료' } : null,
       };
     });
@@ -80,9 +81,20 @@ export function make(out, { enriched = true } = {}) {
   write('complexes/99004.json', { complexes: [] });
   // As in the real build, not every region has a centre.
   write('regions.json', { regions: all.map((r, i) => (i === 0 ? r : { ...r, center: null })) });
-  write('summary/apt.json', { cols, rows });
+  write('summary/apt/99.json', { cols, rows });
+  // 오피스텔 and 빌라: one small region each, 빌라 partly without a name.
+  for (const type of ['offi', 'villa']) {
+    const complexes = Array.from({ length: 5 }, (_, i) => ({ id: `99001-${type}${i}`, type, name: type === 'villa' && i % 2 ? null : `테스트${type === 'villa' ? '빌라' : '오피스텔'} ${i + 1}`,
+      dong: '시험1동', jibun: `${i + 1}-1`, lat: null, lng: null, built: 2015, areas: [29.5], parking: null, school: null, commute: null, road: null }));
+    write(`complexes/${type}/99001.json`, { complexes });
+    write(`summary/${type}/99.json`, { cols, rows: complexes.map((_, b) => ['99001', b, 0, 20000 + b * 1000, '2026-03-01', 20000 + b * 1000, 1, ...Array(10).fill(null)]) });
+    const f = { b: [0, 1, 2, 3, 4], a: [0, 0, 0, 0, 0], d: [60, 60, 60, 60, 60], f: [2, -1, 3, 4, 5], p: [20000, 21000, 22000, 23000, 24000], x: [0, 0, 0, 0, 0] };
+    write(`deals/${type}/trade/99001/2026.json`, f);
+    write(`deals/${type}/rent/99001/2026.json`, { b: [], a: [], d: [], f: [], p: [], x: [], r: [] });
+  }
+  const one = { 99001: { from: '2026-01', to: '2026-12', trade: 5, rent: 0 } };
   if (enriched) write('commute/rail.json', { basis: '시험 자료이며 실제 소요 시간이 아닙니다.',
     stations: names.map((name) => ({ name, lat: null, lng: null, lines: [{ name: '시험선', peak: 4, offpeak: null }] })),
     minutes: names.map((_, i) => names.map((_, j) => (i === j ? 0 : Math.abs(i - j) * 9))) });
-  write('meta.json', { built_at: '2026-12-23T00:00:00Z', fixture: true, coverage: { apt: coverage } });
+  write('meta.json', { built_at: '2026-12-23T00:00:00Z', fixture: true, coverage: { apt: coverage, offi: one, villa: one } });
 }

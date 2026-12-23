@@ -13,6 +13,7 @@ from collector.store import Store
 
 NOW = datetime.datetime(2026, 12, 23, 9, tzinfo=datetime.timezone(datetime.timedelta(hours=9)))
 TODAY = NOW.date()
+PHASES = collect.PHASES
 QUIET = {"log": lambda *_: None}
 
 
@@ -103,17 +104,23 @@ class FakeApi:
 
     def __call__(self, url):
         query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
-        is_rent = "AptRent" in url
+        is_rent = "Rent/" in url
+        name = "offiNm" if "Offi" in url else "mhouseNm" if "RH" in url else "aptNm"
         self.calls.append((is_rent, query["LAWD_CD"], query["DEAL_YMD"]))
         if self.limit is not None and not is_rent and len(self.calls) > self.limit:
             return 200, refusal("22")
         month = query["DEAL_YMD"]
         make = rent if is_rent else trade
-        return 200, xml([make(dealYear=month[:4], dealMonth=str(int(month[4:])))])
+        item = make(dealYear=month[:4], dealMonth=str(int(month[4:])))
+        if name != "aptNm":
+            item.pop("aptSeq", None)
+            item[name] = item.pop("aptNm")
+        return 200, xml([item])
 
 
 @mock.patch.object(collect, "START_YEAR", 2025)
 @mock.patch.object(build, "START_YEAR", 2025)
+@mock.patch.object(collect, "PHASES", [("apt", ["11"])])
 @mock.patch.dict(collect.SIDO, {"11": ("서울", {"11110": "종로구", "11140": "중구"})}, clear=True)
 class PipelineTest(unittest.TestCase):
     def setUp(self):
@@ -179,6 +186,28 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(set(deals), set("badfpxr"))
         self.assertEqual(deals["d"][:2], [5, 36])
 
+    def test_other_types_wait_for_approval_then_start(self):
+        fake = FakeApi()
+        with mock.patch.object(collect, "PHASES", [("apt", ["11"]), ("offi", ["11"]), ("villa", ["11"])]):
+            closed = self.run_collect(lambda url: fake(url) if "Apt" in url else (403, b"Forbidden"))
+            self.assertEqual(closed, collect.LATER)
+            build.build(self.store, self.out, NOW, **QUIET)
+            self.assertEqual(set(self.read("meta.json")["coverage"]), {"apt"})
+            self.assertEqual(self.run_collect(fake), collect.DONE)
+        build.build(self.store, self.out, NOW, **QUIET)
+        self.assertEqual(set(self.read("meta.json")["coverage"]), {"apt", "offi", "villa"})
+        villa, = self.read("complexes/villa/11110.json")["complexes"]
+        self.assertTrue(villa["id"].startswith("11110-v"))
+        self.assertEqual(villa["type"], "villa")
+        self.assertEqual(len(self.read("summary/villa/11.json")["rows"]), 2)
+        self.assertEqual(len(self.read("deals/villa/rent/11140/2025.json")["r"]), 12)
+
+    def test_phases_cover_everything_once(self):
+        pairs = [(kind, sido) for kind, sidos in PHASES for sido in sidos]
+        self.assertEqual(len(pairs), len(set(pairs)))
+        self.assertEqual({k for k, _ in pairs}, {k for k, _ in api.SERVICES})
+        self.assertEqual({s for _, s in pairs}, {"11", "41", "28"})
+
     def test_nothing_to_publish(self):
         self.assertFalse(build.build(self.store, self.out, NOW, **QUIET))
 
@@ -209,7 +238,7 @@ class BuildTest(unittest.TestCase):
         trades = [trade(), trade(aptSeq="11110-2", jibun="2", aptNm="나", buildYear="2010")]
         rents = [rent(aptNm="가짜아파트"), rent(jibun="2", aptNm="나 단지", buildYear="2010"),
                  rent(jibun="2", aptNm="다", buildYear="1990")]
-        _, ids = build.identify("11110", trades, rents)
+        _, ids = build.identify("apt", "11110", *([build.slim("apt", i) for i in rows] for rows in (trades, rents)))
         self.assertEqual(ids[:2], ["11110-1", "11110-2"])
         self.assertTrue(ids[2].startswith("11110-x"))
 

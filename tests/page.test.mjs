@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { area, floorName, isoDate, money, parking } from '../site/js/format.js';
+import { area, floorName, isoDate, money, nameOf, parking, supplyName } from '../site/js/format.js';
 import { commuteTo, DEFAULTS, findStation, fromHash, search, toHash } from '../site/js/filter.js';
 import { median, monthly, niceTicks } from '../site/js/chart.js';
 import { pickDeals } from '../site/js/data.js';
@@ -26,6 +26,13 @@ test('basement floors', () => {
   assert.equal(floorName(-1), '지하 1층');
   assert.equal(floorName(12), '12층');
   assert.equal(floorName(null), '-');
+});
+
+test('평형 only when 공급면적 is known, address for a 빌라 without a name', () => {
+  assert.equal(supplyName(112.4), '34평형');
+  assert.equal(supplyName(null), null);
+  assert.equal(nameOf({ name: null, dong: '시험동', jibun: '12-3' }), '시험동 12-3');
+  assert.equal(nameOf({ name: '시험빌라', dong: '시험동', jibun: '12-3' }), '시험빌라');
 });
 
 test('parking says nothing when the total is unknown', () => {
@@ -58,8 +65,16 @@ test('unknown parking, build year and commute never pass their filter', () => {
 
 test('commute picks the quickest station, not the nearest', () => {
   const rail = { minutes: [[0, null, 40], [null, 0, 10], [40, 10, 0]] };
-  assert.deepEqual(commuteTo({ commute: { stations: [[0, 2], [1, 9]] } }, rail, 2), { total: 19, walk: 9, ride: 10, from: 1 });
+  assert.deepEqual(commuteTo({ commute: { stations: [[0, 2], [1, 9]] } }, rail, 2), { total: 19, walk: 9, ride: 10, from: 1, bus: null });
   assert.equal(commuteTo({ commute: { stations: [[0, 2]] } }, rail, 1), null);
+});
+
+test('a bus to a station counts when it is quicker, also without a station in walking distance', () => {
+  const rail = { minutes: [[0, 30], [30, 0]] };
+  const bus = { stations: [[1, 14, '143']] };
+  assert.deepEqual(commuteTo({ commute: { stations: [[0, 5]], bus } }, rail, 1), { total: 14, walk: 14, ride: 0, from: 1, bus: '143' });
+  assert.equal(commuteTo({ commute: { stations: [[1, 6]], bus } }, rail, 1).bus, null);
+  assert.equal(commuteTo({ commute: { stations: [], bus } }, rail, 0).total, 44);
 });
 
 test('a station is found with or without 역', () => {
