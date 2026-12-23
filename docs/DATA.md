@@ -7,10 +7,11 @@ How the collector works, and the exact format behind section 6 of the build plan
 The `Collect 실거래가` workflow runs daily at 03:17 Korea time. It needs the Actions secret `DATA_GO_KR_KEY`.
 
 1. `python3 -m collector smoke` checks the key and both APIs with one 구 and month.
-2. `python3 -m collector collect` fetches missing months, 아파트 before 오피스텔, 서울 before 경기 and 인천, newest year first, and re-reads the latest 3 months (12 on the 1st). It saves after every year and continues where it stopped.
+2. `python3 -m collector collect` fetches missing months, 서울 before 경기 and 인천, newest year first, and re-reads the latest 3 months (12 on the 1st). It saves after every year and continues where it stopped.
 3. `python3 -m collector build` writes `site/data/`.
 4. `python3 -m buildings enrich` adds coordinates, 주차 and 배정 초등학교. See [BUILDINGS.md](BUILDINGS.md).
 
+- 아파트 and 오피스텔 are collected side by side in two jobs, because each API has its own daily limit. `--type` picks one.
 - Many GitHub machines cannot reach data.go.kr. A run that lands on one starts itself again on another. It does the same when time runs out, at most 15 times.
 - Each month is checked against the API's own `totalCount`. A month that does not match is not stored.
 - Raw rows are kept exactly as returned, as assets of the GitHub Release `raw-data`.

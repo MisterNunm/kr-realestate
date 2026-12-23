@@ -8,25 +8,35 @@ on:
   workflow_dispatch:
     inputs:
       smoke_only:
-        description: Only check that the key and both APIs work
+        description: Only check that the key and the APIs work
         type: boolean
         default: false
+      type:
+        description: What to collect
+        type: choice
+        options: [all, apt, offi]
+        default: all
       attempt:
         description: Set by the workflow when it starts itself again
         default: "1"
 permissions:
   contents: write # raw files are kept in a GitHub Release
   actions: write # to start itself again
-concurrency:
-  group: collect
 jobs:
   collect:
+    strategy:
+      fail-fast: false
+      matrix: # every API has its own daily limit, so the types run side by side
+        type: ${{ fromJSON((inputs.type || 'all') == 'all' && '["apt", "offi"]' || format('["{0}"]', inputs.type)) }}
+    concurrency: # one run per type, because each type has its own raw files
+      group: ${{ matrix.type == 'apt' && 'collect' || format('collect-{0}', matrix.type) }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
       DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
       GH_TOKEN: ${{ github.token }}
       PYTHONUNBUFFERED: "1"
+      TYPE: ${{ matrix.type }}
       ATTEMPT: ${{ inputs.attempt || '1' }}
       SMOKE_ONLY: ${{ inputs.smoke_only || false }}
     steps:
@@ -40,9 +50,9 @@ jobs:
           else
             sh .github/collect-again.sh
           fi
-      - name: Check the key and both APIs
+      - name: Check the key and the APIs
         if: ${{ steps.reach.outputs.ok }}
-        run: python3 -m collector smoke
+        run: python3 -m collector smoke --type "$TYPE"
       - name: Get the raw files so far
         if: ${{ steps.reach.outputs.ok && !inputs.smoke_only }}
         run: |
@@ -51,8 +61,9 @@ jobs:
               --notes "국토교통부 실거래가 from data.go.kr, as returned by the API. Updated by the collect workflow."
           fi
           mkdir -p raw
-          if [ "$(gh release view raw-data --json assets --jq '.assets | length')" != 0 ]; then
-            gh release download raw-data --dir raw --pattern "*.jsonl.gz"
+          names=$(gh release view raw-data --json assets --jq '.assets[].name')
+          if echo "$names" | grep -q "^$TYPE-"; then
+            gh release download raw-data --dir raw --pattern "$TYPE-*.jsonl.gz"
           fi
       - name: Collect missing and recent months
         if: ${{ steps.reach.outputs.ok && !inputs.smoke_only }}
@@ -61,5 +72,5 @@ jobs:
           [ "$(TZ=Asia/Seoul date +%d)" = 01 ] && refresh=12 || refresh=3
           # Runs are short because the page is published after each one.
           code=0
-          python3 -m collector collect --release --refresh "$refresh" --minutes 100 || code=$?
+          python3 -m collector collect --release --type "$TYPE" --refresh "$refresh" --minutes 100 || code=$?
           if [ "$code" = 75 ]; then sh .github/collect-again.sh; else exit "$code"; fi
