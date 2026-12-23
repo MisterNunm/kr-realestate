@@ -8,7 +8,7 @@ import { exactOnly, pickDeals } from '../site/js/data.js';
 import { bandOf, groupOf, groupsOf, NAMED_AREAS, regionsFor, SEOUL_GROUPS } from '../site/js/groups.js';
 import { TARGET_DEFAULTS, targets } from '../site/js/targets.js';
 import { readMoney, stepOf, withinReach } from '../site/js/budget.js';
-import { AVERAGE, bankLoan, budget, dsrLimit, isRegulated, maxPrice, monthly as payment, RULES, stressRate, useAverages } from '../site/js/loan.js';
+import { bankLoan, budget, dsrLimit, isRegulated, maxPrice, monthly as payment, RULES, stressRate } from '../site/js/loan.js';
 import { costsOf } from '../site/js/costs.js';
 import { deductOf, didimdol, didimLoan } from '../site/js/didimdol.js';
 
@@ -326,16 +326,6 @@ test('예산 검토: homes within reach depend on place and size, and nothing is
   assert.ok(top(seoul, 120) < top(seoul, 84) && top(seoul, 84) < top(incheon, 84));
   assert.equal(withinReach(rows, regions, complexes, null), rows);
   assert.deepEqual([0, 1, 29, 30, 500].map((n) => stepOf(n)?.[0]), [undefined, 1, 1, 30, 400]);
-});
-
-test('예산 검토: newer average rates replace the built-in ones, older ones do not', () => {
-  const before = { ...AVERAGE };
-  useAverages({ month: '2026-09', all: 1, fixed: 1, variable: 1 });
-  useAverages(null);
-  assert.deepEqual(AVERAGE, before);
-  useAverages({ month: '2027-01', all: 4.5, fixed: 4.6, variable: 4.4 });
-  assert.deepEqual([AVERAGE.month, AVERAGE.variable], ['2027년 1월', 4.4]);
-  Object.assign(AVERAGE, before);
 });
 
 test('예산 검토: every named area and 서울 group has an outline', () => {

@@ -1,7 +1,7 @@
 name: Publish page
 on:
   workflow_run:
-    workflows: ["Collect 실거래가", "Build commute data", "Update average rates"]
+    workflows: ["Collect 실거래가", "Build commute data"]
     types: [completed]
     branches: [main]
   push:
