@@ -45,7 +45,7 @@ function syncForm() {
   field.area.value = state.area || '';
   for (const k of ['type', 'deal', 'q', 'min', 'max', 'rentMax', 'area', 'built', 'units', 'parking', 'dest', 'mins']) field[k].value = state[k];
   sort.value = state.sort;
-  const extra = ['area', 'built', 'units', 'parking', 'dest', 'mins'].filter((k) => state[k] !== DEFAULTS[k]).length;
+  const extra = ['area', 'built', 'dest', 'mins'].filter((k) => state[k] !== DEFAULTS[k]).length;
   $('extra').textContent = `${form.classList.contains('open') ? '조건 접기' : '조건 더 보기'}${extra ? ` (${extra}개 적용)` : ''}`;
   $('f-rent').hidden = state.deal !== 'wolse';
   $('price-label').textContent = state.deal === 'trade' ? '최근 거래가 (억원)' : '최근 보증금 (억원)';
