@@ -15,6 +15,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m buildings check
+      - run: gh release download raw-data --pattern buildings.jsonl.gz
+        env: {GH_TOKEN: "${{ github.token }}"}
       - run: PYTHONPATH=. python3 probe/probe.py
-      - uses: actions/upload-artifact@v4
-        with: {name: lists, path: out, retention-days: 1}
