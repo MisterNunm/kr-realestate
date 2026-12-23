@@ -3,11 +3,12 @@
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from .api import SERVICES, ApiError, QuotaExceeded
+from .api import SERVICES, ApiError, GaveUp, QuotaExceeded
 from .regions import SIDO
 
 START_YEAR = 2017
 WORKERS = 4
+MAX_GAVE_UP = 8  # failing months per API before the run stops asking it
 
 
 def months_of(year, today):
@@ -29,6 +30,7 @@ def collect(client, store, today, refresh=3, minutes=300, clock=time.monotonic, 
     deadline = clock() + minutes * 60
     recent = recent_months(today, refresh)
     stopped = {}
+    gave_up = {kind: [] for kind in SERVICES}
     failed = False
 
     for year in range(today.year, START_YEAR - 1, -1):
@@ -53,6 +55,11 @@ def collect(client, store, today, refresh=3, minutes=300, clock=time.monotonic, 
                         return client.month(kind, *key)
                     except QuotaExceeded as error:
                         stopped[kind] = f"daily limit reached: {error}"
+                    except GaveUp as error:
+                        log(str(error))
+                        gave_up[kind].append(key)
+                        if len(gave_up[kind]) >= MAX_GAVE_UP:
+                            stopped[kind] = "too many months failed"
                     except ApiError as error:
                         stopped[kind] = str(error)
                     return None

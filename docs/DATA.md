@@ -45,5 +45,5 @@ Deal columns:
 ## Building ids
 
 - `id` is the 단지일련번호 (`aptSeq`) of the 매매 API, such as `11110-2212`.
-- The 전월세 API is not known to return `aptSeq`, so rents are matched by 동, 지번 and name, then by 동, 지번 and build year when only one building fits.
+- Both APIs return `aptSeq`, seen on 2026-12-23. A rent without one is matched by 동, 지번 and name, then by 동, 지번 and build year when only one building fits.
 - A building that still has no match gets an id with an `x`, such as `11110-x1a2b3c4d5e`. Its id changes if a 매매 is reported later.

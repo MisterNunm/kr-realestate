@@ -143,6 +143,22 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual({c[2] for c in fake.calls}, {"202610", "202611", "202612"})
         self.assertEqual(len(fake.calls), 12)
 
+    def test_one_bad_month_does_not_stop_the_rest(self):
+        fake = FakeApi()
+
+        def flaky(url):
+            return (500, b"") if "LAWD_CD=11140&DEAL_YMD=202605" in url else fake(url)
+        self.assertFalse(self.run_collect(flaky))
+        records = self.store.load(TRADE, "11", 2026)
+        self.assertEqual(len(records), 23)
+        self.assertNotIn(("11140", "202605"), records)
+        self.assertEqual(len(self.store.load(TRADE, "11", 2025)), 24)
+
+    def test_api_that_is_down_is_left_alone(self):
+        calls = []
+        self.assertFalse(self.run_collect(lambda url: (calls.append(url), (500, b""))[1]))
+        self.assertLess(len(calls), 2 * 5 * (collect.MAX_GAVE_UP + collect.WORKERS))
+
     def test_build_files(self):
         self.run_collect(FakeApi())
         self.assertTrue(build.build(self.store, self.out, NOW, **QUIET))
