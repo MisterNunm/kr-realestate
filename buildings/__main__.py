@@ -48,7 +48,7 @@ def collect(path, limit, minutes):
     key = os.environ.get("DATA_GO_KR_KEY", "").strip()
     print("DATA_GO_KR_KEY:", "set" if key else "missing, so only the public files are used")
     client = api.Client(key)
-    if key and not (client.reachable() and api.smoke(client)):
+    if key and limit and not (client.reachable() and api.smoke(client)):
         raise SystemExit("The APIs do not answer properly from this machine. Run the workflow again.")
     from . import schools, sources  # needs requirements.txt
 
