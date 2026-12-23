@@ -1,14 +1,18 @@
 """Fetch missing and recent months into the raw store."""
 
+import itertools
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from .api import SERVICES, ApiError, GaveUp, QuotaExceeded
+from .api import SERVICES, ApiError, GaveUp, NotApproved, QuotaExceeded
 from .regions import SIDO
 
 START_YEAR = 2017
 # DONE: nothing is missing. LATER: the daily limit is used up. AGAIN: run again now.
 DONE, LATER, AGAIN, BROKEN = "done", "later", "again", "broken"
+# What to collect first: 아파트, then 오피스텔 and 빌라, 서울 before 경기 and 인천.
+PHASES = [(kind, sidos) for kinds in (["apt"], ["offi", "villa"])
+          for sidos in (["11"], ["41", "28"]) for kind in kinds]
 WORKERS = 4
 MAX_GAVE_UP = 8  # failing months per API before the run stops asking it
 
@@ -24,7 +28,7 @@ def recent_months(today, count):
 
 
 def collect(client, store, today, refresh=3, minutes=300, clock=time.monotonic, log=print):
-    """One 시도 after the other, newest year first, so the site is useful early.
+    """Phase by phase, newest year first, so the site is useful early.
 
     Every finished year is saved, so the next run continues where this one
     stopped. Return DONE, LATER, AGAIN or BROKEN.
@@ -35,9 +39,10 @@ def collect(client, store, today, refresh=3, minutes=300, clock=time.monotonic, 
     gave_up = {kind: [] for kind in SERVICES}
     outcome = set()
 
-    for sido, (_, regions) in SIDO.items():
-        for year in range(today.year, START_YEAR - 1, -1):
-            for kind in SERVICES:
+    for home, sidos in PHASES:
+        for year, sido in itertools.product(range(today.year, START_YEAR - 1, -1), sidos):
+            regions = SIDO[sido][1]
+            for kind in ((home, "trade"), (home, "rent")):
                 if kind in stopped:
                     continue
                 records = store.load(kind, sido, year)
@@ -64,6 +69,10 @@ def collect(client, store, today, refresh=3, minutes=300, clock=time.monotonic, 
                         outcome.add(AGAIN)
                         if len(gave_up[kind]) >= MAX_GAVE_UP:
                             stopped[kind] = "too many months failed"
+                    except NotApproved as error:
+                        stopped[kind] = f"no access: {error}"
+                        # 오피스텔 and 빌라 wait for the approval, 아파트 had it already.
+                        outcome.add(BROKEN if kind[0] == "apt" else LATER)
                     except ApiError as error:
                         stopped[kind] = str(error)
                         outcome.add(BROKEN)
