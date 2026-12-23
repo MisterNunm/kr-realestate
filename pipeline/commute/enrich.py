@@ -1,6 +1,6 @@
 """Adds commute and road to every building with a coordinate.
 
-python -m pipeline.commute.enrich <site/data folder> [<roads .json.gz>]
+python -m pipeline.commute.enrich <site/data folder> [<roads .json.gz> [<bus .json.gz>]]
 Run after buildings enrich, which fills lat and lng, and after build_rail.
 """
 
@@ -11,13 +11,21 @@ from pathlib import Path
 
 from pyproj import Transformer
 
+from .bus import Buses
 from .nearby import nearest_stations
+from .national_roads import NO_SPEEDS
 from .roads import Link, Network
 
 DESTINATIONS = ("삼성역", "강남역", "종각역")
 ROAD_BASIS = (
-    "서울시 도로망과 국토교통부 링크별 평균 택시속도(2025년) 기준 추정. 혼잡 17-19시, 낮 10-16시의 요일 구분 없는 평균이며 "
+    "표준노드링크(2026-12) 도로망과 국토교통부 링크별 평균 택시속도(2025년) 기준 추정. 혼잡 17-19시, 낮 10-16시의 요일 구분 없는 평균이며 "
+    "속도 자료가 없는 도로(부천·용인 전체 포함)는 같은 이름이나 같은 등급 도로의 중앙값 적용. "
     "실시간 교통 상황, 회전 제한, 주차 시간은 반영되지 않음. 도로 거리는 직선거리."
+)
+NO_SPEEDS_NOTE = "이 지역은 도로별 속도 자료가 없어 도로 등급별 중앙값으로 추정한 시간입니다."
+BUS_BASIS = (
+    "서울시 버스노선 자료와 국토교통부 TAGO 버스노선정보 기준. 배차간격은 평일. 버스 이용 시간은 추정이며 걷기와 평균 대기를 포함. "
+    "서울 노선은 전체 운행시간을 정류소 사이 거리로 나누고, 운행시간 자료가 없는 인천·경기 노선은 같은 종류의 서울 버스 평균 속도 적용."
 )
 
 
@@ -25,11 +33,11 @@ class Roads:
     def __init__(self, path, stations):
         with gzip.open(path, "rt", encoding="utf-8") as file:
             rows = json.load(file)
-        self.project = Transformer.from_crs(4326, 5181, always_xy=True).transform
-        self.network = Network([Link(id_, name, main, points) for id_, name, main, points, _, _ in rows])
+        self.project = Transformer.from_crs(4326, 5186, always_xy=True).transform
+        self.network = Network([Link(*row[:7]) for row in rows])
         self.costs = {
-            period: self.network.link_minutes({row[0]: row[column] for row in rows if row[column]})
-            for period, column in (("peak", 4), ("offpeak", 5))
+            period: self.network.link_minutes({row[0]: row[column] for row in rows})
+            for period, column in (("peak", 7), ("offpeak", 8))
         }
         places = {s["name"]: self.project(s["lng"], s["lat"]) for s in stations if s["name"] in DESTINATIONS}
         self.times = {
@@ -47,15 +55,31 @@ class Roads:
         ]
         if not near and all(d["peak"] is None and d["offpeak"] is None for d in drive):
             return None
-        return {"near": near, "drive": drive, "basis": ROAD_BASIS}
+        road = {"near": near, "drive": drive, "basis": ROAD_BASIS}
+        if any(self.network.links[i].id[:3] in NO_SPEEDS for i in self.network.access(x, y)):
+            road["note"] = NO_SPEEDS_NOTE
+        return road
 
 
-def main(data, roads=None):
+def bus_for(buses, building, walking):
+    """The commute.bus field, without stations that are as quick to reach on foot."""
+    found = buses.describe(building["lat"], building["lng"])
+    if not found:
+        return None
+    on_foot = dict(walking)
+    found["stations"] = [s for s in found["stations"] if s[1] < on_foot.get(s[0], float("inf"))]
+    return {**found, "basis": BUS_BASIS}
+
+
+def main(data, roads=None, bus=None):
     data = Path(data)
     stations = json.loads((data / "commute" / "rail.json").read_text(encoding="utf-8"))["stations"]
     roads = Roads(roads, stations) if roads else None
-    total = placed = near = driven = 0
-    for path in sorted((data / "complexes").glob("*.json")):
+    if bus:
+        with gzip.open(bus, "rt", encoding="utf-8") as file:
+            bus = Buses(json.load(file), stations, DESTINATIONS)
+    total = placed = near = driven = bused = 0
+    for path in sorted((data / "complexes").rglob("*.json")):
         content = json.loads(path.read_text(encoding="utf-8"))
         for building in content["complexes"]:
             total += 1
@@ -66,11 +90,15 @@ def main(data, roads=None):
             found = nearest_stations(building["lat"], building["lng"], stations)
             near += bool(found)
             building["commute"] = {"stations": found}
+            if bus:
+                building["commute"]["bus"] = bus_for(bus, building, found)
+                bused += building["commute"]["bus"] is not None
             if roads:
                 building["road"] = roads.describe(building["lat"], building["lng"])
                 driven += bool(building["road"] and building["road"]["drive"][0]["peak"])
         path.write_text(json.dumps(content, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"{total} buildings, {placed} with a coordinate, {near} with a station within 2 km, {driven} with driving times")
+    print(f"{total} buildings, {placed} with a coordinate, {near} with a station within 2 km, {driven} with driving times, "
+          f"{bused} with a bus stop within 500 m")
 
 
 if __name__ == "__main__":

@@ -41,6 +41,8 @@ SECTIONS = {
     "신분당선": ["신분당선", "신분당선(연장)", "신분당선(연장2)"],
     "공항철도": ["공항철도1호선"],
     "의정부경전철": ["의정부선"],
+    "에버라인": ["에버라인선"],
+    "GTX-A": ["수도권 광역급행철도"],
 }
 LINE_OF_SECTION = {section: line for line, sections in SECTIONS.items() for section in sections}
 
@@ -59,7 +61,8 @@ SHORT_NAMES = {
     "매탄권": "매탄권선", "수원시": "수원시청", "신수원": "수원", "신길온": "신길온천",
     "소래포": "소래포구", "인천논": "인천논현", "남동인": "남동인더스파크",
 }
-FORMER_NAMES = {"자양": "뚝섬유원지", "평택지제": "지제", "시우": "원곡", "한국항공대": "화전"}
+FORMER_NAMES = {"자양": "뚝섬유원지", "평택지제": "지제", "시우": "원곡", "한국항공대": "화전",
+                "운정중앙": "운정", "용인중앙시장": "운동장·송담대"}
 # Different stations that share a name. The key is the less central one.
 SPLIT = {("양평", "경의중앙선"): "양평(경의중앙선)", ("신촌", "경의중앙선"): "신촌(경의중앙선)"}
 
@@ -77,7 +80,7 @@ def read(path, encoding):
 
 
 def plain(name):
-    return re.sub(r"\(.*?\)", "", name).strip()
+    return re.sub(r"\(.*?\)", "", name).replace(".", "·").strip()
 
 
 def station_name(name, line):
