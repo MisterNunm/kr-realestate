@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { area, floorName, isoDate, money, nameOf, parking, supplyName, distance, households } from '../site/js/format.js';
+import { area, floorName, isoDate, money, nameOf, parking, supplyName, distance, households, schoolName, schoolSplit } from '../site/js/format.js';
 import { commuteTo, DEFAULTS, findStation, fromHash, search, toHash, tripTime, nearestStation } from '../site/js/filter.js';
 import { median, monthly, niceTicks, tickDigits } from '../site/js/chart.js';
 import { exactOnly, pickDeals } from '../site/js/data.js';
@@ -162,4 +162,12 @@ test('매수 후보: one entry per building and range, from 12-month medians onl
   assert.deepEqual(go({ units: '300' }).map((x) => x[0]), ['1/0', '1/0']);
   assert.deepEqual(go({ deals: '5' }), [['1/0', 1, 7, 60000]]);
   assert.deepEqual(go({ order: 'units' }).at(-1)[0], '1/1');
+});
+
+test('a 단지 split between schools says so, with its 동', () => {
+  const school = { names: ['가초', '나초'], split: true, by: [{ names: ['가초'], count: 2, buildings: ['101', '102동'] }, { names: ['나초'], count: 1, buildings: [] }] };
+  assert.equal(schoolName(school), '가초, 나초 (동마다 다름)');
+  assert.deepEqual(schoolSplit(school), ['가초: 101동, 102동 (건물 2개)', '나초: (건물 1개)']);
+  assert.equal(schoolName({ names: ['가초', '나초'] }), '가초, 나초 (공동통학구역)');
+  assert.equal(schoolName(null), null);
 });

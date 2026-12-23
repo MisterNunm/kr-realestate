@@ -39,6 +39,18 @@ export const floorName = (f) => (f == null ? '-' : f < 0 ? `지하 ${-f}층` : `
 export const isoDate = (year, dayOfYear) =>
   new Date(Date.UTC(year, 0, dayOfYear)).toISOString().slice(0, 10);
 
+/** 배정 초등학교 in one line. `split` means the 동 are in different zones, several names without it one shared zone. */
+export function schoolName(school) {
+  if (!school?.names?.length) return null;
+  return school.names.join(', ') + (school.split ? ' (동마다 다름)' : school.names.length > 1 ? ' (공동통학구역)' : '');
+}
+
+/** One line per zone of a split 단지, with its 동 as far as the building file names them. */
+export const schoolSplit = (school) => (school?.by ?? []).map((z) => {
+  const dongs = (z.buildings ?? []).map((x) => (/^\d+$/.test(x) ? `${x}동` : x));
+  return `${z.names.join(', ')}: ${dongs.length ? `${dongs.join(', ')} ` : ''}(건물 ${z.count}개)`;
+});
+
 /** Household count with its source. The 단지 식별정보 count comes first, then the one behind the 주차 figure. */
 export function households(c) {
   if (c.units?.total) return { total: c.units.total, other: c.units.other ?? null, basis: [c.units.source, c.units.date && `${c.units.date} 기준`].filter(Boolean).join(', ') };

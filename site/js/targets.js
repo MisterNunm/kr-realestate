@@ -1,7 +1,7 @@
 // The 매수 후보 tab: 지역 x 가격대, from real 매매 deals of the last 12 months. No score of our own.
 import { $, h } from './dom.js';
 import { AREAS, commuteTo, findStation, nearestStation, tripTime } from './filter.js';
-import { areaShort, count, distance, households, money, nameOf, NONE, perUnit } from './format.js';
+import { areaShort, count, distance, households, money, nameOf, NONE, perUnit, schoolName } from './format.js';
 import { bandOf, BANDS, groupsOf } from './groups.js';
 
 export const TARGET_DEFAULTS = {
@@ -169,7 +169,7 @@ export function createTargets({ load, getRail, onOpen, onChange }) {
         td('최근 거래', [h('span', { class: 'keep' }, money(x.last)), h('span', { class: 'sub' }, `${areaShort(x.lastArea)}, ${x.date}`)]),
         td('세대수', x.units && `${count(x.units)}세대`),
         td('주차', x.cars == null ? null : `세대당 ${x.cars.toFixed(2)}대`),
-        td('배정 초등학교', x.c.school?.names?.length ? x.c.school.names.join(', ') : null),
+        td('배정 초등학교', x.c.school?.names?.length ? [schoolName(x.c.school), x.c.school.near?.length > 0 && h('span', { class: 'sub' }, '다른 통학구역이 가까움')] : null),
         td('가까운 역', x.near ? [x.near.name, h('span', { class: 'sub' }, `${x.near.lines.join(', ')} ${distance(x.near.m)}`)] : null),
         withTrip && td('통근', x.trip ? tripTime(x.trip) : null)))
         : h('tr', {}, h('td', { colspan: heads.length, class: 'empty' }, '조건에 맞는 단지가 없습니다.'))));
