@@ -29,8 +29,11 @@ export async function loadIndex() {
   return { meta, regions };
 }
 
+/** The page shows no estimated locations, nor anything worked out from one. */
+export const exactOnly = (c) => (c.approx ? { ...c, lat: null, lng: null, school: null, commute: null, road: null } : c);
+
 export const loadComplexes = async (type, code) =>
-  (await get(`complexes/${type === 'apt' ? '' : `${type}/`}${code}.json`)).complexes;
+  (await get(`complexes/${type === 'apt' ? '' : `${type}/`}${code}.json`)).complexes.map(exactOnly);
 
 export const loadRail = () => get('commute/rail.json');
 

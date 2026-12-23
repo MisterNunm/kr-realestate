@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { area, floorName, isoDate, money, nameOf, parking, supplyName } from '../site/js/format.js';
 import { commuteTo, DEFAULTS, findStation, fromHash, search, toHash, tripTime } from '../site/js/filter.js';
 import { median, monthly, niceTicks, tickDigits } from '../site/js/chart.js';
-import { pickDeals } from '../site/js/data.js';
+import { exactOnly, pickDeals } from '../site/js/data.js';
 
 const c = (o) => ({ name: '테스트', dong: '시험동', built: 2010, areas: [59.9, 84.9], parking: null, commute: null, ...o });
 const row = (b, a, o) => ({ region: '1', b, a, trade_last: 100000, trade_last_date: '2026-01-01', ...o });
@@ -67,14 +67,14 @@ test('unknown parking, build year and commute never pass their filter', () => {
 
 test('commute picks the quickest station, not the nearest', () => {
   const rail = { minutes: [[0, null, 40], [null, 0, 10], [40, 10, 0]] };
-  assert.deepEqual(commuteTo({ commute: { stations: [[0, 2], [1, 9]] } }, rail, 2), { total: 19, walk: 9, ride: 10, from: 1, bus: null, estimated: false, approx: false });
+  assert.deepEqual(commuteTo({ commute: { stations: [[0, 2], [1, 9]] } }, rail, 2), { total: 19, walk: 9, ride: 10, from: 1, bus: null, estimated: false });
   assert.equal(commuteTo({ commute: { stations: [[0, 2]] } }, rail, 1), null);
 });
 
 test('a bus to a station counts when it is quicker, also without a station in walking distance', () => {
   const rail = { minutes: [[0, 30], [30, 0]] };
   const bus = { stations: [[1, 14, '143']] };
-  assert.deepEqual(commuteTo({ commute: { stations: [[0, 5]], bus } }, rail, 1), { total: 14, walk: 14, ride: 0, from: 1, bus: '143', estimated: false, approx: false });
+  assert.deepEqual(commuteTo({ commute: { stations: [[0, 5]], bus } }, rail, 1), { total: 14, walk: 14, ride: 0, from: 1, bus: '143', estimated: false });
   assert.equal(commuteTo({ commute: { stations: [[1, 6]], bus } }, rail, 1).bus, null);
   assert.equal(commuteTo({ commute: { stations: [], bus } }, rail, 0).total, 44);
 });
@@ -85,7 +85,6 @@ test('estimated trips say so beside the number', () => {
   assert.equal(tripTime(commuteTo(c, rail, 1)), '35분 (추정)');
   assert.equal(tripTime(commuteTo(c, rail, 2)), '25분');
   assert.equal(tripTime({ total: 14, bus: '143' }), '14분 (추정)');
-  assert.equal(tripTime(commuteTo({ ...c, approx: true }, rail, 2)), '25분 (추정)');
 });
 
 test('a station is found with or without 역', () => {
@@ -115,4 +114,10 @@ test('a shared link restores the filters and rejects junk', () => {
   const f = { ...DEFAULTS, deal: 'jeonse', max: '7.5', q: '테스트 단지' };
   assert.deepEqual(fromHash(`#${toHash(f, '1/a')}`), { f, open: '1/a' });
   assert.equal(fromHash('#max=abc').f.max, '');
+});
+
+test('nothing worked out from an estimated location is shown', () => {
+  const c = { name: '가', lat: 37.5, lng: 127, school: { names: ['시험초'] }, commute: { stations: [[0, 5]] }, road: {}, parking: { total: 5 } };
+  assert.equal(exactOnly(c), c);
+  assert.deepEqual(exactOnly({ ...c, approx: true }), { name: '가', approx: true, lat: null, lng: null, school: null, commute: null, road: null, parking: { total: 5 } });
 });

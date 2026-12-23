@@ -60,9 +60,8 @@ main.with-map { grid-template-columns: minmax(380px, 5fr) 7fr; }
 .pin.group b { background: var(--green-dark); text-align: center; padding: 2px 6px; font-size: 11px; line-height: 1.35; }
 .pin.dot { padding: 6px; }
 .pin.dot b { width: 12px; height: 12px; padding: 0; border-radius: 50%; }
-.pin.approx b { background: #fff; color: var(--green-dark); border: 1px dashed var(--green-dark); }
 .pin:hover, .pin.hot { z-index: 9999 !important; }
-.pin:hover b, .pin.hot b { background: var(--ink); color: #fff; }
+.pin:hover b, .pin.hot b { background: var(--ink); }
 
 dialog { width: min(940px, 100vw); max-width: none; height: 100dvh; max-height: none; margin: 0 0 0 auto; padding: 0; border: 0; border-left: 4px solid var(--green); color: var(--ink); }
 dialog::backdrop { background: rgb(20 32 26 / .45); }

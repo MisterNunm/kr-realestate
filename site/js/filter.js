@@ -23,8 +23,8 @@ export function findStation(rail, name) {
 
 export const hasTransit = (c) => !!(c.commute?.stations?.length || c.commute?.bus?.stations?.length);
 
-/** Total minutes. Bus trips, lines without a timetable and estimated locations say 추정 beside the number. */
-export const tripTime = (trip) => `${trip.total}분${trip.bus || trip.estimated || trip.approx ? ' (추정)' : ''}`;
+/** Total minutes. Bus trips and lines without a timetable are estimates and say so beside the number. */
+export const tripTime = (trip) => `${trip.total}분${trip.bus || trip.estimated ? ' (추정)' : ''}`;
 
 /** Quickest way to a station, on foot or by one bus and then by rail. Null when it cannot be worked out. */
 export function commuteTo(c, rail, dest) {
@@ -34,7 +34,7 @@ export function commuteTo(c, rail, dest) {
   for (const [from, walk, bus = null] of [...(c.commute.stations ?? []), ...(c.commute.bus?.stations ?? [])]) {
     const ride = from === dest ? 0 : rail.minutes[from]?.[dest];
     if (ride == null) continue;
-    if (!best || walk + ride < best.total) best = { total: walk + ride, walk, ride, from, bus, estimated: !!rail.estimated?.[from]?.includes(dest), approx: !!c.approx };
+    if (!best || walk + ride < best.total) best = { total: walk + ride, walk, ride, from, bus, estimated: !!rail.estimated?.[from]?.includes(dest) };
   }
   return best;
 }
