@@ -11,7 +11,7 @@ import { TARGET_DEFAULTS, targets } from './targets.js';
 const PAGE = 50;
 const SAVED = 'kr-budget';
 const MONEY = {
-  buyer: 'none', first: '', modest: '', home: 'family', kids: '0', newlywed: '', birth: '', cash: '', costs: '', repair: '', assets: '', income: '', single: '', debts: '', interest: '',
+  buyer: 'none', first: '', modest: '', home: 'family', kids: '0', newlywed: '', birth: '', cash: '', costs: '', repair: '', discount: '', appraisal: '', scrivener: '', assets: '', income: '', single: '', debts: '', interest: '',
   type: 'variable', rate: '', years: '30', price: '',
 };
 const SIZE = 84; // ㎡, while no 단지 is chosen. The taxes only change above 85㎡.
@@ -47,6 +47,7 @@ export function readMoney(m) {
     buyer: m.buyer === 'none' ? (m.first ? 'first' : m.modest ? 'modest' : 'none') : m.buyer, home: m.home, kids: +m.kids, newlywed: !!m.newlywed, birth: !!m.birth, type: m.type, years: +m.years,
     cash: n(m.cash), moving: n(m.costs) + n(m.repair), mover: n(m.costs), repair: n(m.repair), assets: some(m.assets, 10000), income: n(m.income), single: some(m.single),
     // Without the interest of the other loans, their whole payment counts, which can only lower the result.
+    discount: m.discount === '' ? COSTS.defaults.discount : n(m.discount), appraisal: m.appraisal === '' ? COSTS.defaults.appraisal : n(m.appraisal), scrivener: m.scrivener === '' ? null : n(m.scrivener),
     debts: n(m.debts), interest: some(m.interest) ?? n(m.debts), rate: m.rate === '' ? averageRate(m.type) : n(m.rate),
   };
 }
@@ -148,7 +149,7 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
     if (target) side = target.regulated;
     const d = didimdol(p);
     const m2 = target?.m2 ?? SIZE;
-    const place = target ? { regulated: target.regulated, deduct: target.deduct } : typical(side);
+    const place = target ? { regulated: target.regulated, deduct: target.deduct, metro: target.metro } : typical(side);
 
     // Both kinds of place, so the difference is visible at once.
     const top = (regulated) => {
@@ -186,7 +187,7 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
     const c = b.costs;
     return [
       h('h3', {}, !asked ? `최고 집값 ${won(b.price)}` : b.ok ? `목표 집값 ${money(b.price)}, 살 수 있습니다` : `목표 집값까지 ${won(Math.ceil(b.short))} 모자랍니다`),
-      !asked && h('p', { class: 'how' }, `현금 ${won(p.cash)}${p.moving > 0 ? ` 중 이사비와 수리비 ${won(p.moving)}을 빼고 ${won(Math.max(0, p.cash - p.moving))}이 남습니다` : ''}. 여기에 대출 ${won(used)}을 더한 돈으로 집값 ${won(b.price)}과 취득세, 중개보수 ${won(b.costs.total)}을 냅니다.`),
+      !asked && h('p', { class: 'how' }, `현금 ${won(p.cash)}${p.moving > 0 ? ` 중 이사비와 수리비 ${won(p.moving)}을 빼고 ${won(Math.max(0, p.cash - p.moving))}이 남습니다` : ''}. 여기에 대출 ${won(used)}을 더한 돈으로 집값 ${won(b.price)}과 세금과 수수료 ${won(b.costs.total)}을 냅니다.`),
       !asked && p.moving > 0 && p.moving >= p.cash * 0.25 && h('p', { class: 'warn' }, `이사비와 수리비가 현금의 ${Math.round((p.moving / p.cash) * 100)}%를 차지합니다. 이 칸은 만원 단위입니다. 비용이 없다면 비워 두세요.`),
       asked && !b.ok && h('p', {}, `은행 대출로 살 수 있는 최고 집값은 ${won(best)}입니다. 이 집을 사려면 현금이 ${won(Math.ceil(p.cash + b.short))} 있어야 합니다.`),
       b.total > 0 && h('div', { class: 'funds', role: 'img', 'aria-label': `현금 ${won(cash)}, 대출 ${won(used)}, 부족 ${won(b.short)}` }, part('cash', cash), part('loan', used), part('short', b.short)),
@@ -195,6 +196,8 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
         line('집값', won(b.price)),
         line(['취득세', h('span', { class: 'sub' }, `${+c.rate.toFixed(2)}%${c.relief ? `, 감면 ${won(c.relief)} 뺌` : ''}. 지방교육세${c.rural ? '와 농어촌특별세' : ''} 포함`)], won(c.tax + c.education + c.rural)),
         line(['중개보수', h('span', { class: 'sub' }, `최고 ${c.percent}%, 부가세 포함`)], won(c.fee)),
+        line(['채권 할인료 (추정)', h('span', { class: 'sub' }, c.bond.bond > 0 ? `채권 ${won(c.bond.bond)} 매입 (시가표준액 ${won(c.bond.value)}로 가정), 할인율 ${p.discount}%${m.discount === '' ? ` (${COSTS.discountDate} 기준)` : ''}` : '시가표준액 2천만원 미만이라 매입하지 않음')], won(c.bond.cost)),
+        line(['등기 비용 (추정)', h('span', { class: 'sub' }, c.own ? '법무사 보수는 직접 넣은 값, 등기신청수수료와 인지세 포함 (인지세는 매도인과 반반)' : '법무사 보수 (부가세, 채권 매입 대행 포함), 등기신청수수료, 계약서 인지세 (매도인과 반반)')], won(c.registry)),
         p.mover > 0 && line('이사비', won(p.mover)),
         p.repair > 0 && line('수리비', won(p.repair)),
         line('모두 더하면', won(b.total), 'sum'),

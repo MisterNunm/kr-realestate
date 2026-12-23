@@ -56,9 +56,9 @@ export const RATE_TYPES = {
 const REGULATED = new Set(['수원시 장안구', '수원시 팔달구', '수원시 영통구', '성남시 수정구', '성남시 중원구', '성남시 분당구', '안양시 동안구',
   '용인시 수지구', '용인시 기흥구', '과천시', '광명시', '의왕시', '하남시', '구리시', '화성시 동탄구']);
 export const isRegulated = (r) => r.sido === '서울' || (r.sido === '경기' && REGULATED.has(r.name));
-export const placeOf = (r) => ({ regulated: isRegulated(r), deduct: deductOf(r) });
+export const placeOf = (r) => ({ regulated: isRegulated(r), deduct: deductOf(r), metro: r.sido !== '경기' });
 /** A typical place while no 단지 is chosen. */
-export const typical = (regulated) => ({ regulated, deduct: regulated ? 5500 : 4800 });
+export const typical = (regulated) => ({ regulated, deduct: regulated ? 5500 : 4800, metro: true });
 
 export const averageRate = (type) => AVERAGE[RATE_TYPES[type].average];
 
@@ -136,7 +136,7 @@ export function reachOf(p) {
   return (r, m2) => {
     const place = placeOf(r);
     const small = d.ok && m2 <= d.home.m2;
-    const key = `${place.regulated}/${place.deduct}/${m2 > 85}/${small}`;
+    const key = `${place.regulated}/${place.deduct}/${place.metro}/${m2 > 85}/${small}`;
     if (!known.has(key)) {
       const bank = maxPrice(p, place, m2, (x) => bankLoan(p, place, x).loan);
       const fund = small ? Math.min(d.home.price, maxPrice(p, place, m2, (x) => didimLoan(p, d, place, x).loan)) : 0;
