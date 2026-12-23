@@ -35,6 +35,13 @@ export const exactOnly = (c) => (c.approx ? { ...c, lat: null, lng: null, school
 export const loadComplexes = async (type, code) =>
   (await get(`complexes/${type === 'apt' ? '' : `${type}/`}${code}.json`)).complexes.map(exactOnly);
 
+/** Outlines of the areas in groups.js. Part of the page, not of the collected data. */
+export async function loadAreas() {
+  const res = await fetch('map/areas.json', { cache: 'no-cache' });
+  if (!res.ok) throw new Error(`areas.json: HTTP ${res.status}`);
+  return res.json();
+}
+
 export const loadRail = () => get('commute/rail.json');
 
 /** One file per 시도 (first two digits of the region codes), or a single file from older builds. */

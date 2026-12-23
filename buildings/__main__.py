@@ -241,7 +241,8 @@ def main():
     if args.command == "check":
         from . import sources
         if not (sources.reachable() and api.Client("").reachable()):
-            raise SystemExit("This machine cannot reach the Korean sites.")
+            print("This machine cannot reach the Korean sites.")
+            raise SystemExit(75)  # the workflow tells this from a real error
     elif args.command == "collect":
         collect(args.file, args.limit, args.minutes)
     elif args.command == "locate":
