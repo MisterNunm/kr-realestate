@@ -4,7 +4,7 @@ How the collector works, and the exact format behind section 6 of the build plan
 
 ## Running it
 
-The `Collect 실거래가` workflow runs daily at 03:17 Korea time. It needs the Actions secret `DATA_GO_KR_KEY`.
+The `Collect 실거래가` workflow runs daily at 03:17 Korea time, and again at 06:17 in case the first run could not reach the API. It needs the Actions secret `DATA_GO_KR_KEY`.
 
 1. `python3 -m collector smoke` checks the key and both APIs with one 구 and month.
 2. `python3 -m collector collect` fetches missing months, newest year first, and re-reads the latest 3 months (12 on the 1st). It saves after every year and continues where it stopped.
