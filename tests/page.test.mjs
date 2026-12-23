@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { area, floorName, isoDate, money, nameOf, parking, supplyName } from '../site/js/format.js';
 import { commuteTo, DEFAULTS, findStation, fromHash, search, toHash, tripTime } from '../site/js/filter.js';
-import { median, monthly, niceTicks } from '../site/js/chart.js';
+import { median, monthly, niceTicks, tickDigits } from '../site/js/chart.js';
 import { pickDeals } from '../site/js/data.js';
 
 const c = (o) => ({ name: '테스트', dong: '시험동', built: 2010, areas: [59.9, 84.9], parking: null, commute: null, ...o });
@@ -33,6 +33,8 @@ test('평형 only when 공급면적 is known, address for a building without a n
   assert.equal(supplyName(null), null);
   assert.equal(nameOf({ name: null, dong: '시험동', jibun: '12-3' }), '시험동 12-3');
   assert.equal(nameOf({ name: '시험오피스텔', dong: '시험동', jibun: '12-3' }), '시험오피스텔');
+  assert.equal(nameOf({ name: '(12-3)', dong: '시험동', jibun: '12-3' }), '시험동 12-3');
+  assert.equal(nameOf({ name: '.', dong: '시험동', jibun: '12-3' }), '시험동 12-3');
 });
 
 test('parking says nothing when the total is unknown', () => {
@@ -102,6 +104,7 @@ test('deals split into 매매, 전세, 월세 with flags', () => {
 });
 
 test('chart maths', () => {
+  assert.deepEqual([200, 1000, 20000].map(tickDigits), [2, 1, 1]);
   assert.equal(median([4, 1, 3, 2]), 2.5);
   assert.deepEqual(monthly([{ deal: 'trade', year: 2026, day: 40, price: 5 }], ['trade'], (d) => d.price), [{ m: 2026 * 12 + 1, series: { trade: { median: 5, n: 1 } } }]);
   const t = niceTicks(7000, 7000);

@@ -31,6 +31,7 @@ export function createMap(el, note, { onOpen, onRegion }) {
   let hits = [];
   let regions = [];
   let deal = 'trade';
+  let wanted = null; // sets the view once the map is visible
 
   function pin(latlng, label, title, kind, click) {
     const icon = L.divIcon({ className: `pin ${kind}`, html: h('b', {}, label), iconSize: null });
@@ -45,11 +46,17 @@ export function createMap(el, note, { onOpen, onRegion }) {
     const notes = [];
     if (map.getZoom() < DETAIL_ZOOM) {
       const n = Map.groupBy(hits, (x) => x.region);
+      const taken = [];
+      let dots = 0;
       for (const r of regions) {
         const c = n.get(r.code)?.length;
         const at = c && (r.center ?? middle(placed.filter((x) => x.region === r.code)));
-        if (at) pin(at, [r.name, h('br'), `${count(c)}개`], `${r.name} ${count(c)}개 단지`, 'group', () => onRegion(r.code));
+        if (!at) continue;
+        const free = claim(taken, map.latLngToLayerPoint(at), r.name.length * 11 + 12, 36);
+        if (!free) dots++;
+        pin(at, free ? [r.name, h('br'), `${count(c)}개`] : '', `${r.name} ${count(c)}개 단지`, free ? 'group' : 'dot', () => onRegion(r.code));
       }
+      if (dots) notes.push('점은 겹쳐서 이름을 줄인 시군구입니다. 확대하면 이름이 보입니다');
     } else {
       const bounds = map.getBounds().pad(0.1);
       const seen = placed.filter((x) => bounds.contains([x.c.lat, x.c.lng]));
@@ -72,6 +79,18 @@ export function createMap(el, note, { onOpen, onRegion }) {
   }
   map.on('moveend', draw);
 
+  // On a phone the map starts hidden, and a map without a size cannot work out a zoom.
+  function view(set) {
+    wanted = set;
+    applyView();
+  }
+  function applyView() {
+    if (!wanted || !map.getSize().x) return;
+    const set = wanted;
+    wanted = null;
+    set();
+  }
+
   return {
     update(next, nextRegions, nextDeal) {
       hits = next;
@@ -83,10 +102,15 @@ export function createMap(el, note, { onOpen, onRegion }) {
       const pts = hits.filter((x) => x.region === region.code && x.c.lat != null).map((x) => [x.c.lat, x.c.lng]);
       if (pts.length) {
         const bounds = L.latLngBounds(pts);
-        map.setView(bounds.getCenter(), Math.max(DETAIL_ZOOM, map.getBoundsZoom(bounds)), { animate: false });
-      } else if (region.center) map.setView(region.center, DETAIL_ZOOM, { animate: false });
+        view(() => map.setView(bounds.getCenter(), Math.max(DETAIL_ZOOM, map.getBoundsZoom(bounds)), { animate: false }));
+      } else if (region.center) view(() => map.setView(region.center, DETAIL_ZOOM, { animate: false }));
+    },
+    /** Shows all of these 시군구 at once. */
+    fit(list) {
+      const pts = list.map((r) => r.center).filter(Boolean);
+      if (pts.length) view(() => map.fitBounds(L.latLngBounds(pts).pad(0.1), { maxZoom: DETAIL_ZOOM - 1, animate: false }));
     },
     highlight: (key, on) => pins.get(key)?.getElement()?.classList.toggle('hot', on),
-    resize: () => map.invalidateSize(),
+    resize: () => { map.invalidateSize(); applyView(); },
   };
 }

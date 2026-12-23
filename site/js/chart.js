@@ -25,6 +25,9 @@ export function monthly(deals, kinds, value) {
   }));
 }
 
+/** Decimals in 억 that keep axis labels apart, for a tick step in 만원. */
+export const tickDigits = (step) => Math.max(1, 4 - Math.floor(Math.log10(step) + 1e-9));
+
 export function niceTicks(lo, hi, target = 5) {
   if (lo === hi) { lo *= 0.9; hi = hi * 1.1 || 1; }
   const raw = (hi - lo) / target;
@@ -51,7 +54,7 @@ export function priceChart(deals, kinds, coverage, width) {
   const y = (v) => H - PAD.b - ((v - lo) / (hi - lo)) * (H - PAD.t - PAD.b);
   const months = monthly(shown, kinds, value);
   const monthX = (m) => x((m + 0.5) / 12);
-  const fmt = isRent ? (v) => `${count(Math.round(v))}만` : moneyShort;
+  const fmt = isRent ? (v) => `${count(Math.round(v))}만` : (v) => moneyShort(v, tickDigits(ticks[1] - ticks[0]));
 
   const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', tabindex: '0',
     'aria-label': `${kinds.map((k) => DEAL_NAMES[k]).join(', ')} ${isRent ? '월세액' : '금액'} 추이. 같은 값은 아래 거래 표에 있습니다. 좌우 화살표로 월별 값을 볼 수 있습니다.` });

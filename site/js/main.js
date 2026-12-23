@@ -12,7 +12,7 @@ const sort = $('sort');
 // 주택 유형 -> 시군구 code -> buildings
 const loaded = Object.fromEntries(Object.keys(TYPE_NAMES).map((t) => [t, new Map()]));
 const complexes = () => loaded[state.type];
-let meta, regions, state, open, hits = [], limit = PAGE, map, summary = [], rail = null, run = 0, focused = '';
+let meta, regions, state, open, hits = [], limit = PAGE, map, summary = [], rail = null, run = 0, focused = '', shownSido = null;
 
 const covered = () => regions.filter((r) => meta.coverage[state.type]?.[r.code]);
 const inScope = () => covered().filter((r) => (!state.sido || r.sido === state.sido) && (!state.region || r.code === state.region));
@@ -49,6 +49,16 @@ function syncForm() {
   $('price-label').textContent = state.deal === 'trade' ? '최근 거래가 (억원)' : '최근 보증금 (억원)';
 }
 
+/** Says what the shown regions really cover, because collection starts at different months. */
+function showCoverage(scope) {
+  const all = scope.map((r) => meta.coverage[state.type][r.code]);
+  if (!all.length) return;
+  const starts = [...new Set(all.map((x) => x.from))].sort();
+  const to = all.map((x) => x.to).sort().at(-1);
+  const deals = all.reduce((n, x) => n + x.trade + x.rent, 0);
+  $('coverage').textContent = `${starts[0]} ~ ${to}${starts.length > 1 ? ' (지역마다 시작 시기 다름)' : ''} / 거래 ${count(deals)}건 / 갱신 ${new Date(meta.built_at).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}`;
+}
+
 async function pool(items, size, job) {
   const queue = [...items];
   await Promise.all(Array.from({ length: size }, async () => { while (queue.length) await job(queue.shift()); }));
@@ -58,6 +68,7 @@ async function refresh() {
   const id = ++run;
   syncForm();
   const scope = inScope();
+  showCoverage(scope);
   try {
     const { type } = state;
     const todo = scope.filter((r) => !loaded[type].has(r.code));
@@ -149,7 +160,9 @@ function draw() {
   map.resize();
   map.update(hits, inScope(), state.deal);
   if (state.region && state.region !== focused) map.focusRegion(regions.find((r) => r.code === state.region));
+  else if (!state.region && state.sido !== shownSido) map.fit(inScope());
   focused = state.region;
+  shownSido = state.sido;
 }
 
 function saveHash() {
@@ -235,10 +248,6 @@ async function start() {
   $('fixture').hidden = !meta.fixture;
   const all = Object.values(meta.coverage).flatMap((x) => Object.values(x));
   if (!all.length) return fail('아직 수집된 실거래가 자료가 없습니다.');
-  const from = all.map((x) => x.from).sort()[0];
-  const to = all.map((x) => x.to).sort().at(-1);
-  const deals = all.reduce((n, x) => n + x.trade + x.rent, 0);
-  $('coverage').textContent = `${from} ~ ${to} / 거래 ${count(deals)}건 / 갱신 ${new Date(meta.built_at).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}`;
   const parsed = fromHash(location.hash);
   state = parsed.f;
   options(field.area, Object.entries(AREAS).map(([k, v]) => [k, v[2]]), '전체', state.area);
