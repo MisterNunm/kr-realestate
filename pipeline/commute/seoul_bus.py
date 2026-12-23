@@ -53,6 +53,21 @@ def sheet(path):
     return [dict(zip(header, row)) for row in rows if row[1] is not None]
 
 
+SPEED_KINDS = {"마을": ["마을"], "광역": ["광역"], "일반": ["간선", "지선"]}
+
+
+def usual_speeds(data, types):
+    """Median km/h along the straight lines between stops, for routes with a running time.
+
+    types gives the 유형 of each route in data.
+    """
+    found = defaultdict(list)
+    for (_, _, order, times), type_ in zip(data["routes"], types):
+        points = [tuple(data["stops"][s][1:]) for s in order]
+        found[type_].append(sum(metres(*a, *b) for a, b in zip(points, points[1:])) / 1000 / times[-1] * 60)
+    return {kind: median(v for t in wanted for v in found[t]) for kind, wanted in SPEED_KINDS.items()}
+
+
 def minutes_along(points, total):
     """Minutes from the first stop, with total shared out over the distance."""
     along = [0.0]
@@ -62,7 +77,7 @@ def minutes_along(points, total):
 
 
 def load(folder, log=print):
-    """The data for bus.Buses."""
+    """(the data for bus.Buses, usual speeds)"""
     details = {}
     for row in sheet(folder / "bus_routes.xlsx"):  # the first sheet is weekdays
         known = details.setdefault(str(row["노선번호"]), dict(row))
@@ -85,7 +100,7 @@ def load(folder, log=print):
             stops.append([row["정류소명"], round(float(row["Y좌표"]), 6), round(float(row["X좌표"]), 6)])
         orders[name].append((int(row["순번"]), index[row["NODE_ID"]]))
 
-    routes, estimated = [], 0
+    routes, types, estimated = [], [], 0
     for name, order in orders.items():
         row = details.get(name, {})
         total = row.get("운행시간")
@@ -97,6 +112,8 @@ def load(folder, log=print):
         order = [stop for _, stop in sorted(order)]
         routes.append([name, row.get("배차간격") or None, order,
                        minutes_along([tuple(stops[s][1:]) for s in order], total)])
+        types.append(row["유형"])
     log(f"{len(routes)} of {len(orders)} routes with a running time, {estimated} of them from the usual speed of "
         f"their type, {len(stops)} stops")
-    return {"stops": stops, "routes": routes}
+    data = {"stops": stops, "routes": routes}
+    return data, usual_speeds(data, types)

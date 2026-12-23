@@ -1,0 +1,48 @@
+name: Collect bus routes
+on:
+  schedule:
+    - cron: "10 18 * * 2" # Wednesday 03:10 in Korea. Answers older than 25 days are looked up again
+  workflow_dispatch:
+  push:
+    paths: ["pipeline/commute/*bus.py", ".github/workflows/bus.yml"]
+permissions:
+  contents: write # results are kept in a GitHub Release
+  actions: write # starts the page build
+concurrency:
+  group: bus-${{ github.ref }}
+jobs:
+  bus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUNBUFFERED: "1"
+      # Other branches only test with a few lookups and never publish.
+      ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -q -r pipeline/commute/requirements.txt
+      - run: python -m pytest -q tests/test_commute.py
+      - name: Publish 서울 before the long lookups, if there is nothing yet
+        if: ${{ env.ON_MAIN == 'true' }}
+        run: |
+          mkdir -p raw
+          gh release view raw-data --json assets --jq '.assets[].name' > have.txt
+          if ! grep -qx commute-bus.json.gz have.txt; then
+            python -m pipeline.commute.build_bus download out/commute-bus.json.gz
+            gh release upload raw-data out/commute-bus.json.gz --clobber
+          fi
+          if grep -q '^tago-bus-' have.txt; then gh release download raw-data --dir raw --pattern "tago-bus-*"; fi
+      - name: Look up 인천 and 경기 routes
+        run: |
+          [ "$ON_MAIN" = true ] && set -- || set -- 23,31020 60
+          python -m pipeline.commute.tago_bus raw "$@"
+      - run: python -m pipeline.commute.build_bus download out/commute-bus.json.gz raw
+      - name: Publish
+        if: ${{ env.ON_MAIN == 'true' }}
+        run: |
+          gh release upload raw-data raw/tago-bus-*.jsonl.gz out/commute-bus.json.gz --clobber
+          gh workflow run publish.yml --ref main

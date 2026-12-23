@@ -6,7 +6,8 @@ from datetime import time
 
 import pytest
 
-from pipeline.commute import bus, enrich, national, national_roads, regular, seoul, seoul_bus
+from buildings.api import write_cache
+from pipeline.commute import build_bus, bus, enrich, national, national_roads, regular, seoul, seoul_bus, tago_bus
 from pipeline.commute.nearby import nearest_stations
 from pipeline.commute.rail import build_trips, headways, parse_time, rail_json, travel_minutes
 from pipeline.commute.roads import Link, Network
@@ -245,3 +246,18 @@ def test_incheon2_times_follow_the_average_speed():
     places = {f"나{i}역": (37 + i * 0.01, 127) for i in range(27)}
     first = regular.incheon2([row], places)[0]
     assert abs(first.stops[1][1] - 390 - 2.22) < 0.01
+
+
+def test_incheon_and_gyeonggi_buses(tmp_path):
+    route = {"on": "2026-12-23", "name": "7", "type": "일반버스", "every": 15}
+    write_cache(f"{tmp_path}/tago-bus-info.jsonl.gz", {"23/A": route, "23/B": {**route, "every": None}})
+    line = [["s1", "가", 37.9, 126.5], ["s2", "나", 37.5, 126.7], ["s3", "다", 37.51, 126.7], ["s4", "라", 37.53, 126.7]]
+    write_cache(f"{tmp_path}/tago-bus-stops.jsonl.gz", {"23/A": {"on": "", "stops": line}})
+    data = tago_bus.load(tmp_path, {"마을": 8, "광역": 20, "일반": 12})
+    assert [s[0] for s in data["stops"]] == ["나", "다", "라"]  # 가 is 45 km away from the next stop
+    (name, every, order, times), = data["routes"]
+    assert (name, every, order) == ("7", 15, [0, 1, 2]) and abs(times[1] - 5.6) < 0.1
+    both = build_bus.joined(data, data)
+    assert both["routes"][1][2] == [3, 4, 5]
+    assert tago_bus.speed_kind("직행좌석버스") == "광역" and tago_bus.speed_kind("마을버스") == "마을"
+    assert not tago_bus.wanted({"routeno": "7000", "routetp": "공항리무진"})
