@@ -1,6 +1,6 @@
 export const NONE = '정보 없음';
 export const DEAL_NAMES = { trade: '매매', jeonse: '전세', wolse: '월세' };
-export const TYPE_NAMES = { apt: '아파트', offi: '오피스텔', villa: '빌라' };
+export const TYPE_NAMES = { apt: '아파트', offi: '오피스텔' };
 
 const num = new Intl.NumberFormat('ko-KR');
 export const count = (n) => num.format(n);
@@ -28,7 +28,7 @@ export const area = (m2, supply) =>
 export const areaShort = (m2) => `${m2}㎡`;
 export const supplyName = (supply) => (supply ? `${Math.round(supply / PYEONG)}평형` : null);
 
-/** 빌라 often have no name of their own, so they go by address. */
+/** A building without a name of its own goes by its address. */
 export const nameOf = (c) => c.name || `${c.dong} ${c.jibun ?? ''}`.trim();
 
 /** Basement floors come as negative numbers. */
