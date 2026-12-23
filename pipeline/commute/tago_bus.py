@@ -12,7 +12,7 @@ import sys
 import time
 from datetime import date
 
-from buildings.api import Client, fill, read_cache, write_cache
+from buildings.api import ApiError, Client, fill, read_cache, write_cache
 
 from .nearby import metres
 
@@ -27,6 +27,21 @@ LEFT_OUT = re.compile("공항|시외|리무진|고속|심야|관광")
 PART_DAY = re.compile("출근|퇴근|심야|맞춤|^N")
 FAST = re.compile("직행|광역|급행|좌석")
 LOST_METRES = 10_000  # a stop this far off the line between its neighbours has a wrong position
+
+
+class PatientClient(Client):
+    """Waits when the API has no free session left (result 99)."""
+
+    def body(self, path, params):
+        for attempt in range(8):
+            try:
+                return super().body(path, params)
+            except ApiError as error:
+                if not str(error).endswith("result 99"):
+                    raise
+                problem = error
+                time.sleep(2 + 2 * attempt)
+        raise problem
 
 
 def route_list(client):
@@ -132,4 +147,4 @@ def load(raw, speeds, log=print):
 if __name__ == "__main__":
     if len(sys.argv) > 2:
         CITIES = sys.argv[2].split(",")
-    collect(Client(os.environ["DATA_GO_KR_KEY"]), sys.argv[1], *map(int, sys.argv[3:4]))
+    collect(PatientClient(os.environ["DATA_GO_KR_KEY"]), sys.argv[1], *map(int, sys.argv[3:4]))
