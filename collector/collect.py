@@ -10,9 +10,8 @@ from .regions import SIDO
 START_YEAR = 2017
 # DONE: nothing is missing. LATER: the daily limit is used up. AGAIN: run again now.
 DONE, LATER, AGAIN, BROKEN = "done", "later", "again", "broken"
-# What to collect first: 아파트, then 오피스텔 and 빌라, 서울 before 경기 and 인천.
-PHASES = [(kind, sidos) for kinds in (["apt"], ["offi", "villa"])
-          for sidos in (["11"], ["41", "28"]) for kind in kinds]
+# What to collect first: 아파트, then 오피스텔, 서울 before 경기 and 인천.
+PHASES = [(kind, sidos) for kind in ("apt", "offi") for sidos in (["11"], ["41", "28"])]
 WORKERS = 4
 MAX_GAVE_UP = 8  # failing months per API before the run stops asking it
 
@@ -71,7 +70,7 @@ def collect(client, store, today, refresh=3, minutes=300, clock=time.monotonic, 
                             stopped[kind] = "too many months failed"
                     except NotApproved as error:
                         stopped[kind] = f"no access: {error}"
-                        # 오피스텔 and 빌라 wait for the approval, 아파트 had it already.
+                        # 오피스텔 waits for the approval, 아파트 had it already.
                         outcome.add(BROKEN if kind[0] == "apt" else LATER)
                     except ApiError as error:
                         stopped[kind] = str(error)

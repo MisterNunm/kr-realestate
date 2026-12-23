@@ -17,7 +17,7 @@ from .regions import SIDO
 # GitHub Pages allows 1 GB. Leave room for the page.
 MAX_FILES, MAX_BYTES = 9_000, 900_000_000
 CANCELLED, DIRECT, RENEWED = 1, 2, 4
-ID_MARK = {"apt": "x", "offi": "o", "villa": "v"}
+ID_MARK = {"apt": "x", "offi": "o"}
 SUMMARY_COLS = [
     "region", "b", "a",
     "trade_last", "trade_last_date", "trade_med12", "trade_n12",

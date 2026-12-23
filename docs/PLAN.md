@@ -17,7 +17,7 @@ Window: contracts from 2017-01 to 2026-12.
 |---|---|---|---|---|---|
 | 1 | 서울 아파트 | 0.6M | 2.1M | 80 MB | 17 MB |
 | 2 | 경기/인천 아파트 | 1.75M | 3.5M | 150 MB | 32 MB |
-| 3 | 수도권 오피스텔, 빌라 (연립다세대) | 1.45M | 3.5M | 140 MB | 30 MB |
+| 3 | 수도권 오피스텔 (upper limit) | 1.45M | 3.5M | 140 MB | 30 MB |
 | Total | | 3.8M | 9.1M | 370 MB | 80 MB |
 
 Real figures behind the estimates:
@@ -25,14 +25,13 @@ Real figures behind the estimates:
 - 서울 아파트 전월세: 153,178 (2018), 162,129 (2019), 180,925 (2020), 203,566 (2021), 233,544 (2022), 249,046 (2023, Jan-Nov) - [이데일리](https://edaily.co.kr/News/Read?mediaCodeNo=257&newsId=01521926635843112). The article does not say if 2018-2022 are full years.
 - 서울 아파트 매매: 93,784 (2020), 49,751 (2021), 15,384 (2022) - [디지털타임스](http://www.dt.co.kr/contents.html?article_no=2023061202109963046008). 33,659 (2023), 52,559 (2024) - [스포츠경향](https://sports.khan.co.kr/article/202502140747003).
 - 아파트 매매, Jan-Oct 2026: 서울 54,642, 경기 135,246, 인천 24,379 - [아주경제](https://www.ajunews.com/view/20261103112306719).
-- 서울+경기 전월세, 2025: 아파트 646,258, 연립다세대 198,835, 오피스텔 179,283 - [르데스크](https://www.ledesk.co.kr/view.php?uid=15324).
-- 서울 연립다세대 매매, 2025: 33,458 - [ACROFAN](https://kr.acrofan.com/detail.php?number=423839).
+- 서울+경기 전월세, 2025: 아파트 646,258, 오피스텔 179,283 - [르데스크](https://www.ledesk.co.kr/view.php?uid=15324).
 
 How the gaps were filled (assumptions):
 
 - Missing years are interpolated from neighbouring years. 2017-2019 서울 아파트 매매 assumes 55% of [all 서울 home sales](https://mods.go.kr/boardDownload.es?bid=11918&list_no=388839&seq=1).
 - 인천 전월세 is assumed to be 15-20% of 경기 or 서울+경기, because no count was found.
-- 연립다세대 and 오피스텔 매매 outside 서울 are the weakest numbers. Treat phase 3 as +/- 40%.
+- The phase 3 estimate was made for 오피스텔 and 연립다세대 together. 연립다세대 was dropped on 2026-12-23, so the real size will be smaller.
 - Bytes per row (매매 23, 전월세 31, gzipped 5 and 7) were measured on synthetic rows in the format of section 6, not on real API data. The phase 1 collector replaces them with real sizes.
 
 Even at double these estimates the site stays under 1 GB.
@@ -62,14 +61,12 @@ One key covers them all, but each API needs its own 활용신청.
 | 1 | 국토교통부_아파트 전월세 실거래가 자료 | [15126474](https://www.data.go.kr/data/15126474/openapi.do) |
 | 3 | 국토교통부_오피스텔 매매 실거래가 자료 | [15126464](https://www.data.go.kr/data/15126464/openapi.do) |
 | 3 | 국토교통부_오피스텔 전월세 실거래가 자료 | [15126475](https://www.data.go.kr/data/15126475/openapi.do) |
-| 3 | 국토교통부_연립다세대 매매 실거래가 자료 | [15126467](https://www.data.go.kr/data/15126467/openapi.do) |
-| 3 | 국토교통부_연립다세대 전월세 실거래가 자료 | [15126473](https://www.data.go.kr/data/15126473/openapi.do) |
 
 - Phase 2 uses the phase 1 APIs.
-- The pages list automatic approval and 10,000 calls a day for a development account. The pages read for 15126468 and 15126473 did not state either, so check those two when applying.
+- The pages list automatic approval and 10,000 calls a day for a development account. The page read for 15126468 did not state either, so check it when applying.
 - One call covers one 시군구 and one contract month. Phase 1 needs at least 25 x 120 = 3,000 calls per API, plus extra pages, so the backfill should fit in a day or two.
 - The key goes only in the GitHub Actions secret `DATA_GO_KR_KEY`.
-- 단독/다가구 and 분양권 are out of scope, because the goal lists 아파트, 오피스텔 and 빌라.
+- 연립다세대 (빌라), 단독/다가구 and 분양권 are out of scope.
 
 For 주차, 평형 and 교통, also used from phase 1:
 
@@ -123,7 +120,7 @@ Parallel work depends on this. The build fails if the site passes 900 MB. Change
 - `areas[]` holds 전용면적 in square metres. 공급면적 and 평형 are added only where they can be calculated from 건축물대장.
 - `school` is a list, because a 공동통학구역 has more than one school.
 - `parking` holds total, 지상, 지하, 세대수 and the source. Blank or 0 in the source is stored as null unless the register clearly says 0.
-- `type` is `apt`, `offi` or `villa`. Money is in 만원 and area in square metres, as I expect the API to return them. The smoke test confirms this.
+- `type` is `apt` or `offi`. Money is in 만원 and area in square metres, as I expect the API to return them. The smoke test confirms this.
 - Enrichment is written to separate files keyed by `id` and joined at build time, so a missing source never blocks the build.
 - Test fixtures live in `tests/fixtures`, are labelled as fake and are never deployed.
 
@@ -140,7 +137,7 @@ Parallel work depends on this. The build fails if the site passes 900 MB. Change
 - Done when row counts per 구 and month match the API's own totals, and the site is live.
 
 **Building info (thread C), sources in [the research file](research/parking-school-commute-sources.md)**
-- 주차 and 세대수: K-apt for larger 아파트, 건축물대장 for small 아파트, 오피스텔 and 빌라.
+- 주차 and 세대수: K-apt for larger 아파트, 건축물대장 for small 아파트 and 오피스텔.
 - 배정 초등학교: place each building inside the 초등학교통학구역 boundaries, then follow the link table to the school. Labelled "통학구역 기준" with the data date.
 - Coordinates: 위치정보요약DB. V-World's geocoder does not fit, because its results may not be stored.
 - First test, on one 구: match rate from deals to K-apt and 건축물대장, and the share with 주차 filled in, by building type.
@@ -154,8 +151,8 @@ Parallel work depends on this. The build fails if the site passes 900 MB. Change
 **Phase 2 - 경기/인천 아파트, 10 years**
 - Same code with more region codes, plus wider commute and school coverage.
 
-**Phase 3 - 수도권 오피스텔, 빌라**
-- Four more APIs. Expect weaker 주차 data and building matching for 빌라.
+**Phase 3 - 수도권 오피스텔**
+- Two more APIs, which still need approval. The collector starts by itself once they have it.
 
 **Phase 4 - Extras**
 No official public API was found for 호가 or resident reviews, so the page links out per 단지 instead of collecting them.

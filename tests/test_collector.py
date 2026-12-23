@@ -105,7 +105,7 @@ class FakeApi:
     def __call__(self, url):
         query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
         is_rent = "Rent/" in url
-        name = "offiNm" if "Offi" in url else "mhouseNm" if "RH" in url else "aptNm"
+        name = "offiNm" if "Offi" in url else "aptNm"
         self.calls.append((is_rent, query["LAWD_CD"], query["DEAL_YMD"]))
         if self.limit is not None and not is_rent and len(self.calls) > self.limit:
             return 200, refusal("22")
@@ -188,19 +188,19 @@ class PipelineTest(unittest.TestCase):
 
     def test_other_types_wait_for_approval_then_start(self):
         fake = FakeApi()
-        with mock.patch.object(collect, "PHASES", [("apt", ["11"]), ("offi", ["11"]), ("villa", ["11"])]):
+        with mock.patch.object(collect, "PHASES", [("apt", ["11"]), ("offi", ["11"])]):
             closed = self.run_collect(lambda url: fake(url) if "Apt" in url else (403, b"Forbidden"))
             self.assertEqual(closed, collect.LATER)
             build.build(self.store, self.out, NOW, **QUIET)
             self.assertEqual(set(self.read("meta.json")["coverage"]), {"apt"})
             self.assertEqual(self.run_collect(fake), collect.DONE)
         build.build(self.store, self.out, NOW, **QUIET)
-        self.assertEqual(set(self.read("meta.json")["coverage"]), {"apt", "offi", "villa"})
-        villa, = self.read("complexes/villa/11110.json")["complexes"]
-        self.assertTrue(villa["id"].startswith("11110-v"))
-        self.assertEqual(villa["type"], "villa")
-        self.assertEqual(len(self.read("summary/villa/11.json")["rows"]), 2)
-        self.assertEqual(len(self.read("deals/villa/rent/11140/2025.json")["r"]), 12)
+        self.assertEqual(set(self.read("meta.json")["coverage"]), {"apt", "offi"})
+        offi, = self.read("complexes/offi/11110.json")["complexes"]
+        self.assertTrue(offi["id"].startswith("11110-o"))
+        self.assertEqual(offi["type"], "offi")
+        self.assertEqual(len(self.read("summary/offi/11.json")["rows"]), 2)
+        self.assertEqual(len(self.read("deals/offi/rent/11140/2025.json")["r"]), 12)
 
     def test_phases_cover_everything_once(self):
         pairs = [(kind, sido) for kind, sidos in PHASES for sido in sidos]

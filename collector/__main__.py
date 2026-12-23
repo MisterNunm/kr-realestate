@@ -19,7 +19,7 @@ def smoke(client, today):
     month = min(recent_months(today, 3))
     ok = True
     for kind in SERVICES:
-        needed = kind[0] == "apt"  # 오피스텔 and 빌라 may still wait for their approval
+        needed = kind[0] == "apt"  # 오피스텔 may still wait for its approval
         try:
             total, items = client.page(kind, "11680", month, 1)
             print(f"{'/'.join(kind)} 강남구 {month}: total {total}, {len(items)} rows in one page")
