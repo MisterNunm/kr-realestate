@@ -60,9 +60,8 @@ main.with-map { grid-template-columns: minmax(380px, 5fr) 7fr; }
 .pin.group b { background: var(--green-dark); text-align: center; padding: 2px 6px; font-size: 11px; line-height: 1.35; }
 .pin.dot { padding: 6px; }
 .pin.dot b { width: 12px; height: 12px; padding: 0; border-radius: 50%; }
-.pin.approx b { background: #fff; color: var(--green-dark); border: 1px dashed var(--green-dark); }
 .pin:hover, .pin.hot { z-index: 9999 !important; }
-.pin:hover b, .pin.hot b { background: var(--ink); color: #fff; }
+.pin:hover b, .pin.hot b { background: var(--ink); }
 
 dialog { width: min(940px, 100vw); max-width: none; height: 100dvh; max-height: none; margin: 0 0 0 auto; padding: 0; border: 0; border-left: 4px solid var(--green); color: var(--ink); }
 dialog::backdrop { background: rgb(20 32 26 / .45); }
@@ -71,6 +70,11 @@ dialog::backdrop { background: rgb(20 32 26 / .45); }
 .d-body { padding: 0 24px 40px; }
 .d-body h3 { font-size: 15px; font-weight: 600; margin: 28px 0 10px; }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 18px 0 0; }
+.facts.main { border: 1px solid var(--green); padding: 14px 16px; gap: 12px 20px; }
+.facts.main + .sub { margin-top: 8px; }
+.facts.main dd { font-weight: 600; }
+.facts.main dd.none { font-weight: 400; }
+.facts.main .sub { display: block; font-weight: 400; }
 .facts dt { color: var(--ink-2); }
 .facts dd { margin: 0; }
 .none { color: var(--ink-2); }
@@ -121,4 +125,9 @@ footer { padding: 18px 20px 32px; border-top: 1px solid var(--line); font-size: 
   .bar, .list button { padding-inline: 16px; }
   dialog { border-left: 0; border-top: 4px solid var(--green); }
   .d-head, .d-body { padding-inline: 16px; }
+}
+
+@media (max-width: 600px) {
+  .facts.main { grid-template-columns: 1fr; gap: 0; }
+  .facts.main dd:not(:last-child) { margin-bottom: 12px; }
 }
