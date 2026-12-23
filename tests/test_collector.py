@@ -202,6 +202,17 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(len(self.read("summary/offi/11.json")["rows"]), 2)
         self.assertEqual(len(self.read("deals/offi/rent/11140/2025.json")["r"]), 12)
 
+    def test_scattered_failures_do_not_stop_an_api(self):
+        fake, seen = FakeApi(), set()
+
+        def flaky(url):
+            seen.add(url)
+            month = url.split("DEAL_YMD=")[1][:6]
+            return (500, b"") if int(month[4:]) % 2 else fake(url)
+
+        self.assertEqual(self.run_collect(flaky), collect.AGAIN)
+        self.assertEqual(len(seen), 2 * 2 * 24)
+
     def test_one_type_only(self):
         fake = FakeApi()
         with mock.patch.object(collect, "PHASES", [("apt", ["11"]), ("offi", ["11"])]):

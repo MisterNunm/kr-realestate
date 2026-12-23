@@ -13,7 +13,7 @@ DONE, LATER, AGAIN, BROKEN = "done", "later", "again", "broken"
 # What to collect first: 아파트, then 오피스텔, 서울 before 경기 and 인천.
 PHASES = [(kind, sidos) for kind in ("apt", "offi") for sidos in (["11"], ["41", "28"])]
 WORKERS = 4
-MAX_GAVE_UP = 8  # failing months per API before the run stops asking it
+MAX_GAVE_UP = 8  # failing months in a row before the run stops asking that API
 
 
 def months_of(year, today):
@@ -36,7 +36,7 @@ def collect(client, store, today, refresh=3, minutes=300, home=None,
     deadline = clock() + minutes * 60
     recent = recent_months(today, refresh)
     stopped = {}
-    gave_up = {kind: [] for kind in SERVICES}
+    gave_up = dict.fromkeys(SERVICES, 0)  # failing months since the last good one
     outcome = set()
 
     for type_, sidos in PHASES:
@@ -61,16 +61,18 @@ def collect(client, store, today, refresh=3, minutes=300, home=None,
                     if kind in stopped or clock() > deadline:
                         return None
                     try:
-                        return client.month(kind, *key)
+                        items = client.month(kind, *key)
+                        gave_up[kind] = 0
+                        return items
                     except QuotaExceeded as error:
                         stopped[kind] = f"daily limit reached: {error}"
                         outcome.add(LATER)
                     except GaveUp as error:
                         log(str(error))
-                        gave_up[kind].append(key)
+                        gave_up[kind] += 1
                         outcome.add(AGAIN)
-                        if len(gave_up[kind]) >= MAX_GAVE_UP:
-                            stopped[kind] = "too many months failed"
+                        if gave_up[kind] >= MAX_GAVE_UP:
+                            stopped[kind] = "too many months failed in a row"
                     except NotApproved as error:
                         stopped[kind] = f"no access: {error}"
                         # 오피스텔 waits for the approval, 아파트 had it already.
