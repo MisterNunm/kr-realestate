@@ -12,6 +12,14 @@ function middle(list) {
   return [mean('lat'), mean('lng')];
 }
 
+/** Reserves room for a label of this width around a point, or returns false when it is taken. */
+export function claim(taken, p, width, height = 24) {
+  const box = [p.x - width / 2, p.y - height / 2, p.x + width / 2, p.y + height / 2];
+  if (taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) return false;
+  taken.push(box);
+  return true;
+}
+
 export function createMap(el, note, { onOpen, onRegion }) {
   const map = L.map(el).setView([37.55, 126.99], 11);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -24,9 +32,9 @@ export function createMap(el, note, { onOpen, onRegion }) {
   let regions = [];
   let deal = 'trade';
 
-  function pin(latlng, label, title, group, click) {
-    const icon = L.divIcon({ className: `pin${group ? ' group' : ''}`, html: h('b', {}, label), iconSize: null });
-    return L.marker(latlng, { icon, title, alt: title }).on('click', click).addTo(layer);
+  function pin(latlng, label, title, kind, click) {
+    const icon = L.divIcon({ className: `pin ${kind}`, html: h('b', {}, label), iconSize: null });
+    return L.marker(latlng, { icon, title, alt: title, zIndexOffset: kind === 'dot' ? -1000 : 0 }).on('click', click).addTo(layer);
   }
 
   function draw() {
@@ -40,15 +48,22 @@ export function createMap(el, note, { onOpen, onRegion }) {
       for (const r of regions) {
         const c = n.get(r.code)?.length;
         const at = c && (r.center ?? middle(placed.filter((x) => x.region === r.code)));
-        if (at) pin(at, `${r.name} ${count(c)}개`, `${r.name} ${count(c)}개 단지`, true, () => onRegion(r.code));
+        if (at) pin(at, [r.name, h('br'), `${count(c)}개`], `${r.name} ${count(c)}개 단지`, 'group', () => onRegion(r.code));
       }
     } else {
       const bounds = map.getBounds().pad(0.1);
       const seen = placed.filter((x) => bounds.contains([x.c.lat, x.c.lng]));
+      const taken = [];
+      let dots = 0;
       for (const x of seen.slice(0, MAX_PINS)) {
         const label = deal === 'wolse' ? `${moneyShort(x.top.price)}/${x.top.wolse_last_rent}` : moneyShort(x.top.price);
-        pins.set(x.key, pin([x.c.lat, x.c.lng], label, `${x.c.name} ${money(x.top.price)}`, false, () => onOpen(x.key)));
+        const at = [x.c.lat, x.c.lng];
+        // Where labels would cover each other, the later ones become dots until the map is zoomed in.
+        const free = claim(taken, map.latLngToLayerPoint(at), label.length * 8 + 16);
+        if (!free) dots++;
+        pins.set(x.key, pin(at, free ? label : '', `${x.c.name} ${money(x.top.price)}`, free ? 'price' : 'dot', () => onOpen(x.key)));
       }
+      if (dots) notes.push('점은 겹쳐서 가격을 줄인 단지입니다. 확대하면 가격이 보입니다');
       if (seen.length > MAX_PINS) notes.push(`${count(seen.length)}개 중 ${MAX_PINS}개 표시, 확대하면 더 보입니다`);
     }
     if (missing) notes.push(`좌표 정보 없는 단지 ${count(missing)}개는 목록에서만 보입니다`);
