@@ -27,7 +27,7 @@ export function make(out, { enriched = true } = {}) {
       const areas = [59.97, 84.99, 114.5].slice(0, int(1, 3));
       const known = enriched && i % 5 !== 0; // some buildings stay without extra data
       return {
-        id: `${r.code}-${i}`, type: 'apt', name: `테스트단지 ${r.name[2]}${i + 1}`, dong: `시험${(i % 4) + 1}동`, jibun: `${i + 1}`,
+        id: `${r.code}-${i}`, type: 'apt', ...(i % 7 === 3 && { mixed: true }), name: `테스트단지 ${r.name[2]}${i + 1}`, dong: `시험${(i % 4) + 1}동`, jibun: `${i + 1}`,
         lat: known ? r.center[0] + (rnd() - 0.5) * 0.03 : null, lng: known ? r.center[1] + (rnd() - 0.5) * 0.04 : null,
         built: int(1985, 2024), areas, units: { total: int(200, 700), source: '시험 자료', date: '2026-12-01', ...(i % 6 === 4 && { other: { total: 999, source: '다른 시험 자료' } }) }, ...(known && { point: i % 4 ? 'official' : 'shop' }), ...(known && i % 11 === 1 && { approx: true }), ...(known && { supply: areas.map((m) => +(m * 1.32).toFixed(2)) }),
         parking: known ? { total: int(200, 900), above: null, below: int(100, 200), units: int(200, 700), source: '시험 자료' } : null,
