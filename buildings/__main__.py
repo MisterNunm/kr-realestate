@@ -2,6 +2,7 @@
 
 import argparse
 import collections
+import datetime
 import math
 import os
 import time
@@ -9,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from collector.regions import SIDO
 
-from . import api, enrich, match, offi, regions
+from . import api, deals, enrich, match, regions
 
 USED = ("apt", "offi")  # 연립 and 다세대 are not on the page
 ADDRESS_POINTS = os.path.join(os.path.dirname(__file__), "address-points.jsonl.gz")
@@ -43,11 +44,12 @@ def lots_of(records):
 def look_up(client, records, folder, limit, minutes):
     """Fill the caches from both APIs at the same time. They have separate daily limits.
 
-    서울 아파트 come first, then 경기 and 인천, then 오피스텔. The biggest 단지 lead each group.
+    서울 아파트 come first, then 경기 and 인천, then 오피스텔. The biggest 단지 lead each group,
+    and a new 단지 of unknown size counts as 300 세대.
     """
     start = time.monotonic()
     ranked = sorted((r for r in records if r["type"] in USED),
-                    key=lambda r: (r["type"] != "apt", r["region"][:2] != "11", -(r["units"] or 0)))
+                    key=lambda r: (r["type"] != "apt", r["region"][:2] != "11", -(r["units"] or 300)))
 
     def kapt():
         # 단지 without 주차 first. The rest only gain the 지상/지하 split.
@@ -105,6 +107,9 @@ def collect(path, limit, minutes):
     print(f"서울시 공동주택 아파트 정보: {len(seoul)} rows, matched by",
           dict(match.add_seoul(seoul_records, seoul)))
     records += seoul_records[before:]
+    found = deals.new_apartments(folder, records, datetime.date.today().year), deals.offi(folder, records)
+    print(f"only in the deals: {len(found[0])} 아파트 단지, {len(found[1])} 오피스텔 lots")
+    records += found[0] + found[1]
 
     if key:
         codes = [c for sido in ("28", "41") for c in SIDO[sido][1]]
@@ -117,10 +122,6 @@ def collect(path, limit, minutes):
         bases = api.fill(f"{folder}/kapt-base.jsonl.gz", left, lambda code: api.kapt_base(client, code),
                          limit, time.monotonic() + minutes * 24, workers=2)
         print("K-apt by address:", dict(match.add_kapt_addresses(records, bases)))
-
-    found = offi.from_deals(folder, records)
-    print("오피스텔 lots in the deals:", len(found))
-    records += found
 
     spots = places.Places.load(ADDRESS_POINTS, "위치정보요약DB")
     if spots:

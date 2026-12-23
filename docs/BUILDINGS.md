@@ -47,6 +47,7 @@ The reader follows the layout PDF of 2024-03-31 and is not yet tested with a rea
 - 실거래가 to 단지: same 지번 plus name or build year, then same 동 and name. If two fit, neither is used.
 - 화성 and parts of 인천 got new 시군구 codes in 2026. `buildings/regions.py` treats old and new codes as one place, and the 동 name tells them apart.
 - 오피스텔 have no public 단지 list. Their records come from the deals: one per lot, with the 주차 total of the whole lot from 건축물대장 and no household count.
+- 아파트 with deals that the 단지 식별정보 file does not have, mostly new 단지, also get a record from the deals.
 - 연립 and 다세대 are not covered.
 - Some records cover several joined 단지. `parking.units` is then the household count of the whole group, so spaces per household stay correct.
 

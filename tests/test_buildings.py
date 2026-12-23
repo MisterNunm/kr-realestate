@@ -9,7 +9,7 @@ import unittest
 import zipfile
 from unittest import mock
 
-from buildings import api, enrich, match, offi, places, supply
+from buildings import api, deals, enrich, match, places, supply
 
 
 def id_row(number, address, name, road, kind="1", built="2003-12-26", units="100"):
@@ -116,14 +116,23 @@ class Matching(unittest.TestCase):
             self.assertEqual(enrich.deal_counts(folder), {("apt", "11590", 0): 3, ("offi", "11590", 0): 3})
 
 
-class Offi(unittest.TestCase):
+class Deals(unittest.TestCase):
+    def test_new_apartments(self):
+        known = match.from_id_file([id_row("a", "서울특별시 동작구 가상동 1", "하나아파트", "가상로 1")], {"11"})
+        item = {"umdNm": "가상동", "jibun": "1", "aptNm": "하나", "buildYear": "2003"}
+        with tempfile.TemporaryDirectory() as folder:
+            enrich.save(f"{folder}/apt-trade-11-2026.jsonl.gz", [{"region": "11590", "month": "202601", "items": [
+                item, {**item, "jibun": "5", "aptNm": "새단지", "buildYear": "2026"}]}])
+            records = deals.new_apartments(folder, known, 2026)
+        self.assertEqual([(r["names"], r["bjd"]) for r in records], [(["새단지"], "1159010500")])
+
     def test_one_record_per_lot(self):
         known = [{"region": "11590", "dong": "가상동", "bjd": "1159010500"}]
         item = {"umdNm": "가상동", "jibun": "7", "offiNm": "하나 타워", "buildYear": "2010"}
         with tempfile.TemporaryDirectory() as folder:
             enrich.save(f"{folder}/offi-rent-11-2026.jsonl.gz", [{"region": "11590", "month": "202601", "items": [
                 item, item, {**item, "offiNm": "하나타워(주상복합)"}, {**item, "jibun": ""}]}])
-            records = offi.from_deals(folder, known)
+            records = deals.offi(folder, known)
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["names"], ["하나 타워", "하나타워(주상복합)"])
         self.assertEqual(api.lot_params(records[0])["bjdongCd"], "10500")
