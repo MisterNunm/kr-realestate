@@ -7,6 +7,7 @@ on:
     paths: ["buildings/**", "tests/test_buildings.py", ".github/workflows/buildings.yml"]
 permissions:
   contents: write # results are kept in a GitHub Release
+  actions: write # starts the page build
 concurrency:
   group: buildings-${{ github.ref }}
 jobs:
@@ -40,7 +41,9 @@ jobs:
         run: python3 -m buildings collect --limit 0
       - name: Publish coordinates and schools before the long lookups
         if: ${{ env.ON_MAIN == 'true' }}
-        run: gh release upload raw-data raw/buildings-11.jsonl.gz --clobber
+        run: |
+          gh release upload raw-data raw/buildings-11.jsonl.gz --clobber
+          gh workflow run publish.yml --ref main
       - name: Test the match on this year's deals
         run: |
           mkdir -p deals
@@ -55,4 +58,6 @@ jobs:
           python3 -m buildings collect "$@"
       - name: Publish
         if: ${{ env.ON_MAIN == 'true' }}
-        run: gh release upload raw-data raw/buildings-11.jsonl.gz $(ls raw/kapt-11.jsonl.gz raw/register-11.jsonl.gz 2>/dev/null) --clobber
+        run: |
+          gh release upload raw-data raw/buildings-11.jsonl.gz $(ls raw/kapt-11.jsonl.gz raw/register-11.jsonl.gz 2>/dev/null) --clobber
+          gh workflow run publish.yml --ref main
