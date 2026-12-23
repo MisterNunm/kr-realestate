@@ -34,7 +34,7 @@ export function createMap(el, note, { onOpen, onRegion }) {
 
   function pin(latlng, label, title, kind, click) {
     const icon = L.divIcon({ className: `pin ${kind}`, html: h('b', {}, label), iconSize: null });
-    return L.marker(latlng, { icon, title, alt: title, zIndexOffset: kind === 'dot' ? -1000 : 0 }).on('click', click).addTo(layer);
+    return L.marker(latlng, { icon, title, alt: title, zIndexOffset: kind.startsWith('dot') ? -1000 : 0 }).on('click', click).addTo(layer);
   }
 
   function draw() {
@@ -61,8 +61,9 @@ export function createMap(el, note, { onOpen, onRegion }) {
         // Where labels would cover each other, the later ones become dots until the map is zoomed in.
         const free = claim(taken, map.latLngToLayerPoint(at), label.length * 8 + 16);
         if (!free) dots++;
-        pins.set(x.key, pin(at, free ? label : '', `${nameOf(x.c)} ${money(x.top.price)}`, free ? 'price' : 'dot', () => onOpen(x.key)));
+        pins.set(x.key, pin(at, free ? label : '', `${nameOf(x.c)} ${money(x.top.price)}${x.c.approx ? ' (추정 위치)' : ''}`, `${free ? 'price' : 'dot'}${x.c.approx ? ' approx' : ''}`, () => onOpen(x.key)));
       }
+      if (seen.slice(0, MAX_PINS).some((x) => x.c.approx)) notes.push('점선 테두리는 위치가 추정값인 단지입니다');
       if (dots) notes.push('점은 겹쳐서 가격을 줄인 단지입니다. 확대하면 가격이 보입니다');
       if (seen.length > MAX_PINS) notes.push(`${count(seen.length)}개 중 ${MAX_PINS}개 표시, 확대하면 더 보입니다`);
     }

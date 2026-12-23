@@ -33,11 +33,12 @@ export async function openDetail({ c, b, region, type, coverage, deal, areaIndex
         fact('준공', c.built && `${c.built}년`),
         fact('세대수', c.parking?.units && `${count(c.parking.units)}세대`),
         fact('주차', parking(c.parking)),
-        fact('배정 초등학교', c.school?.names?.length && `${c.school.names.join(', ')}${c.school.basis ? ` (${c.school.basis})` : ''}`),
+        fact('배정 초등학교', c.school?.names?.length && `${c.school.names.join(', ')}${c.approx ? ' (추정 위치 기준)' : ''}${c.school.basis ? ` (${c.school.basis})` : ''}`),
+        c.approx && fact('위치', '추정값. 같은 도로의 주변 건물 위치로 계산해 실제와 다를 수 있습니다.'),
         fact('면적', areaList(c))),
       h('h3', {}, '실거래가'), deals,
       h('h3', {}, '대중교통'), commuteBox,
-      h('h3', {}, '도로와 운전 시간'), roads(c.road),
+      h('h3', {}, '도로와 운전 시간'), roads(c.road, c.approx),
       h('h3', {}, '바깥에서 보기'), links(c, address),
       h('p', { class: 'sub' }, '호가와 리뷰는 이 페이지에 모으지 않고 검색으로 연결합니다.')));
   if (!dialog.open) dialog.showModal();
@@ -116,8 +117,10 @@ function dealTable(deals, c) {
     h('thead', {}, h('tr', {}, h('th', {}, '계약일'), h('th', {}, '유형'), h('th', { class: 'n' }, '금액'), h('th', { class: 'n' }, '층'), h('th', { class: 'n' }, '전용'), h('th', {}, '비고'))), body)), more);
 }
 
+const walkHead = (c) => (c.approx ? '도보 (추정)' : '도보');
+
 function commute(c, rail, dest) {
-  const near = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '가까운 역'), h('th', { class: 'n' }, '도보'), h('th', {}, '노선과 배차 간격'))),
+  const near = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '가까운 역'), h('th', { class: 'n' }, walkHead(c)), h('th', {}, '노선과 배차 간격'))),
     h('tbody', {}, (c.commute.stations ?? []).map(([i, walk]) => h('tr', {}, h('td', {}, rail.stations[i].name), h('td', { class: 'n' }, `${walk}분`),
       h('td', {}, rail.stations[i].lines.map(headway).join(' / '))))));
   const out = h('tbody');
@@ -137,22 +140,22 @@ function commute(c, rail, dest) {
     if (name && !names.includes(name)) { names.push(name); add(name); }
     input.value = '';
   } }, input, h('button', {}, '도착역 추가'));
-  return h('div', {}, c.commute.stations?.length > 0 && h('div', { class: 'tablewrap' }, near), buses(c.commute.bus), h('br'),
+  return h('div', {}, c.commute.stations?.length > 0 && h('div', { class: 'tablewrap' }, near), buses(c.commute.bus, walkHead(c)), h('br'),
     h('div', { class: 'tablewrap wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '도착역'), h('th', { class: 'n' }, '평일 아침 소요'), h('th', {}, '경로'))), out)),
     h('br'), form, rail.basis && h('p', { class: 'sub' }, rail.basis));
 }
 
-function route({ walk, ride, from, bus, estimated }, rail) {
+function route({ walk, ride, from, bus, estimated, approx }, rail) {
   const station = rail.stations[from].name;
-  const first = bus ? `${station}까지 버스 ${bus}번 이용 ${walk}분 (추정)` : `${station}까지 도보 ${walk}분`;
+  const first = bus ? `${station}까지 버스 ${bus}번 이용 ${walk}분 (추정)` : `${station}까지 도보 ${walk}분${approx ? ' (추정)' : ''}`;
   return ride ? `${first}, 열차 ${ride}분 (${estimated ? '추정, ' : ''}대기 포함)` : first;
 }
 
-function buses(bus) {
+function buses(bus, walkLabel) {
   if (!bus?.stops?.length) return null;
   const name = (r) => (r.every == null ? r.name : `${r.name} (${r.every}분)`);
   return h('div', {}, h('br'), h('div', { class: 'tablewrap wrap' }, h('table', {},
-    h('thead', {}, h('tr', {}, h('th', {}, '가까운 정류장'), h('th', { class: 'n' }, '도보'), h('th', {}, '버스와 평일 배차 간격'))),
+    h('thead', {}, h('tr', {}, h('th', {}, '가까운 정류장'), h('th', { class: 'n' }, walkLabel), h('th', {}, '버스와 평일 배차 간격'))),
     h('tbody', {}, bus.stops.map((x) => h('tr', {}, h('td', {}, x.name), h('td', { class: 'n' }, `${x.walk}분`), h('td', {}, x.routes.map((r, i) => [i ? ', ' : '', h('span', { class: 'keep' }, name(r))]))))))),
   bus.basis && h('p', { class: 'sub' }, bus.basis));
 }
@@ -162,13 +165,13 @@ function headway(l) {
   return t.length ? `${l.name} (${t.join(', ')})` : l.name;
 }
 
-function roads(road) {
+function roads(road, approx) {
   const near = road?.near ?? [];
   const drive = road?.drive ?? [];
   if (!near.length && !drive.length) return h('p', { class: 'none' }, road?.note || NONE);
   const mins = (v) => (v == null ? '-' : `${v}분`);
   return h('div', {},
-    near.length > 0 && h('p', {}, near.map((r) => `${r.name} ${count(r.m)}m`).join(' / ')),
+    near.length > 0 && h('p', {}, near.map((r) => `${r.name} ${count(r.m)}m`).join(' / '), approx && ' (추정)'),
     drive.length > 0 && h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '도착지'), h('th', { class: 'n' }, '17-19시 (추정)'), h('th', { class: 'n' }, '10-16시 (추정)'))),
       h('tbody', {}, drive.map((d) => h('tr', {}, h('td', {}, d.to), h('td', { class: 'n' }, mins(d.peak)), h('td', { class: 'n' }, mins(d.offpeak))))))),
     road.note && h('p', {}, road.note),
@@ -178,7 +181,8 @@ function roads(road) {
 // 호가 and reviews are linked, never copied: see docs/PLAN.md phase 4.
 function links(c, address) {
   const q = c.name ? `${c.dong} ${c.name}` : address;
-  const hasPoint = c.lat != null && c.lng != null;
+  // An address search is more exact than an estimated point.
+  const hasPoint = c.lat != null && c.lng != null && !c.approx;
   const place = `${encodeURIComponent(nameOf(c).replaceAll(',', ' '))},${c.lat},${c.lng}`;
   return h('div', { class: 'links' },
     link('네이버에서 매물 찾기', naver(`${q} 매물`)),
