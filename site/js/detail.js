@@ -50,7 +50,7 @@ export async function openDetail({ c, b, region, type, coverage, deal, areaIndex
         fact('주차', parking(c.parking)),
         fact('면적', areaList(c))),
       h('h3', {}, '위치'),
-      hasPoint ? [mapBox, c.point === 'shop' && h('p', { class: 'sub' }, '같은 주소의 상가 좌표라 건물 위치와 조금 다를 수 있습니다.')]
+      hasPoint ? [mapBox, inexact(c) && h('p', { class: 'sub' }, EXACT_NOTE[c.point])]
         : h('p', { class: 'none' }, NONE, ' / ', link('카카오맵에서 주소로 보기', kakao(`search/${encodeURIComponent(address)}`))),
       h('h3', {}, '실거래가'), deals,
       h('h3', {}, '대중교통'), commuteBox,
@@ -87,11 +87,17 @@ export async function openDetail({ c, b, region, type, coverage, deal, areaIndex
   await load();
 }
 
+/** Places that are not the building itself: a shop, a playground or a charging station at the same road address. */
+const EXACT_NOTE = {
+  shop: '같은 주소의 상가 좌표라 건물 위치와 조금 다를 수 있습니다.',
+  facility: '같은 도로명주소의 놀이시설이나 전기차 충전소 좌표라 건물 위치와 조금 다를 수 있습니다.',
+};
+const inexact = (c) => c?.point in EXACT_NOTE;
 const SCHOOL_ZONES = 'https://schoolzone.emac.kr';
 
 /** Where a value comes from, under the value. */
 function source(text, c) {
-  const parts = [text && `출처: ${text.replace(/^(역 위치|정류장): /, '')}`, c?.point === 'shop' && '단지 위치가 같은 주소의 상가 좌표라 거리가 조금 다를 수 있습니다.'].filter(Boolean);
+  const parts = [text && `출처: ${text.replace(/^(역 위치|정류장): /, '')}`, inexact(c) && `${EXACT_NOTE[c.point]} 거리가 조금 다를 수 있습니다.`].filter(Boolean);
   return parts.length ? h('span', { class: 'sub' }, parts.join(' / ')) : '';
 }
 
