@@ -7,7 +7,7 @@ import json
 import os
 import statistics
 
-from .match import norm
+from .match import SEOUL, norm
 from .regions import group
 from .supply import for_areas
 
@@ -70,6 +70,18 @@ def deal_counts(data):
     return counts
 
 
+def households(record):
+    """세대수 with its source. `other` is a second official count that differs by more than 5%.
+
+    The two then cover different things, such as joined 단지 or 임대 blocks.
+    """
+    out = {"total": record["units"], **record["units_from"]}
+    second = (record["parking"] or {}).get("units")
+    if second and not 0.95 <= second / record["units"] <= 1.05:
+        out["other"] = {"total": second, "source": SEOUL}
+    return out
+
+
 def enrich(data, records, log=print):
     index, total = Index(records), collections.Counter()
     centers, deals, missed = {}, deal_counts(data), []
@@ -92,9 +104,12 @@ def enrich(data, records, log=print):
                 for field in FIELDS:
                     item[field] = record[field]
                     total[field] += record[field] is not None
-                if record.get("approx"):
-                    item["approx"] = True
-                    total["approx"] += 1
+                if record["lat"]:
+                    item["point"] = record["point"]
+                    total["point " + record["point"]] += 1
+                if record["units"]:
+                    item["units"] = households(record)
+                    total["units"] += 1
                 supply = for_areas(record.get("supply"), item["areas"]) if record.get("supply") else None
                 if supply:
                     item["supply"] = supply

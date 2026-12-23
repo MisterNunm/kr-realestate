@@ -60,6 +60,12 @@ def rows(raw):
             for row in csv.DictReader(io.StringIO(decode(raw), newline=""))]
 
 
+def file_date(name):
+    """'..._기본정보_20260831' -> '2026-08-31'"""
+    found = re.search(r"_(\d{4})(\d\d)(\d\d)$", name)
+    return "-".join(found.groups()) if found else None
+
+
 def portal_info(dataset):
     """Return (name, attachment id, number) of the newest file of a data.go.kr dataset."""
     page = fetch(f"{PORTAL}/data/{dataset}/fileData.do").decode("utf-8")

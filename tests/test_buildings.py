@@ -104,6 +104,11 @@ class Matching(unittest.TestCase):
             with open(f"{folder}/regions.json") as file:
                 self.assertEqual(json.load(file)["regions"][0]["center"], [37.5, 126.95])
         self.assertEqual(first["parking"]["total"], 120)
+        self.assertEqual(first["point"], "official")
+        self.assertEqual(first["units"], {"total": 100, "source": "한국부동산원 단지 식별정보", "date": None})
+        self.assertNotIn("units", second)
+        records[0]["parking"]["units"] = 200
+        self.assertEqual(enrich.households(records[0])["other"], {"total": 200, "source": match.SEOUL})
         self.assertIsNone(second["parking"])
 
     def test_deal_counts_keep_types_apart(self):
@@ -148,32 +153,6 @@ class Deals(unittest.TestCase):
             "type": "offi", "dong": "가상동", "jibun": "7", "name": "하나타워", "built": 2010}))
 
 
-class Estimates(unittest.TestCase):
-    def test_neighbours_on_the_road(self):
-        spots = places.Places()
-        for number, lat in (("10", 37.5000), ("20", 37.5010), ("31", 37.5100), ("60-1", 37.52), ("99", 37.6)):
-            spots.add(("11590", "road", f"가상로 {number}"), lat, 127.0)
-
-        def at(number):
-            return spots.estimate({"region": "11590", "road": f"가상로 {number}"})
-        self.assertAlmostEqual(at("14")[0], 37.5004)  # between 10 and 20
-        self.assertEqual(at("60")[0], 37.52)  # another entrance of the same number
-        self.assertEqual(at("100")[0], 37.6)  # next door
-        self.assertIsNone(at("25"))  # 20 and 31 are too far apart for their numbers
-        self.assertIsNone(at("80"))  # no neighbour close enough
-        self.assertIsNone(spots.estimate({"region": "11590", "road": None}))
-
-    def test_estimates_are_marked(self):
-        spots = places.Places()
-        spots.add(("11590", "road", "가상로 1"), 37.5, 127.0)
-        records = [{"region": "11590", "road": f"가상로 {n}", "type": "apt", "lat": None, "lng": None,
-                    "dong": "", "jibun": None} for n in (1, 2)]
-        spots.apply(records)
-        spots.apply(records, estimate=True)
-        self.assertNotIn("approx", records[0])
-        self.assertTrue(records[1]["approx"])
-
-
 @unittest.skipUnless(importlib.util.find_spec("pyproj"), "needs buildings/requirements.txt")
 class AddressFile(unittest.TestCase):
     def test_layout_and_what_is_kept(self):
@@ -195,6 +174,13 @@ class AddressFile(unittest.TestCase):
 
 
 class Api(unittest.TestCase):
+    def test_register_fills_households_of_new_buildings(self):
+        record = {"bjd": "1159010500", "jibun": "7", "type": "apt", "units": None, "parking": None}
+        api.apply_register([record], {"11590 10500 0 0007 0000": [
+            [], [{"hhldCnt": "40", "totPkngCnt": "50"}, {"hhldCnt": "20", "totPkngCnt": "20"}]]})
+        self.assertEqual((record["units"], record["parking"]["total"]), (60, 70))
+        self.assertEqual(record["units_from"]["source"], "건축물대장")
+
     def test_kapt(self):
         records = [{"kapt": "A1", "units": 100, "parking": None, "names": []},
                    {"kapt": "A2", "units": 100, "parking": None, "names": []}]
