@@ -1,7 +1,7 @@
-# 단지 정보: 주차, coordinates, 배정 초등학교
+# 단지 정보: 주차, coordinates, 배정 초등학교, 공급면적
 
-`python3 -m buildings collect` writes `raw/buildings-11.jsonl.gz`, one record per 단지 in 서울.
-`python3 -m buildings enrich` copies it into `site/data/complexes/*.json` and fills `center` in `regions.json`. Run it right after the 실거래가 build. It needs only the standard library.
+`python3 -m buildings collect` writes `raw/buildings.jsonl.gz`, one record per 단지 in 서울, 경기 and 인천.
+`python3 -m buildings enrich` copies it into `site/data/complexes/**/*.json` and fills `center` in `regions.json`. Run it right after the 실거래가 build. It needs only the standard library.
 
 ## Sources
 
@@ -9,27 +9,40 @@
 |---|---|---|
 | 단지 list, 지번, 도로명주소, 세대수, 사용승인일 | [한국부동산원 단지 식별정보](https://www.data.go.kr/data/15106861/fileData.do) | No |
 | 주차, coordinates (서울) | [서울시 공동주택 아파트 정보](https://data.seoul.go.kr/dataList/OA-15818/S/1/datasetView.do) | No |
+| Coordinates of other 단지 | [소상공인시장진흥공단 상가(상권)정보](https://www.data.go.kr/data/15083033/fileData.do): the point of a shop on the same lot or road address | No |
 | 통학구역 | [초등학교통학구역](https://www.data.go.kr/data/15159265/fileData.do) and [학교학구도연계정보](https://www.data.go.kr/data/15021158/standard.do) | No |
-| 주차 지상/지하 split and gaps | [K-apt 기본 정보 API](https://www.data.go.kr/data/15058453/openapi.do) | `DATA_GO_KR_KEY` |
-| 주차 of small 아파트 | [건축물대장 API](https://www.data.go.kr/data/15134735/openapi.do) | `DATA_GO_KR_KEY` |
+| 주차 with 지상/지하 | K-apt [단지 목록](https://www.data.go.kr/data/15057332/openapi.do) and [기본 정보](https://www.data.go.kr/data/15058453/openapi.do) APIs | `DATA_GO_KR_KEY` |
+| 주차 of other 아파트, 공급면적 | [건축물대장 API](https://www.data.go.kr/data/15134735/openapi.do) | `DATA_GO_KR_KEY` |
 
-Without the key the first three still run. Lookups are cached in the `raw-data` release, and each run continues where the last one stopped. K-apt answers with error 04 when it is called too fast, so it gets two calls at a time. K-apt's own Excel file is not used, because the site refuses automated downloads.
+K-apt's own Excel file is not used, because the site refuses automated downloads. K-apt answers with error 04 when it is called too fast, so it gets two calls at a time.
+
+## The workflow
+
+"Collect 단지 정보" runs every day at 00:23 in Korea. The `files` job publishes the public files and all answers so far within minutes. The `lookups` job then asks the APIs for what is still missing, and publishes again. Answers are cached in the `raw-data` release, so each run continues where the last one stopped. A run ends at the daily API limit or after about five hours. 서울 comes first, then the biggest 단지.
+
+## Adding the address coordinates file
+
+The 도로명주소 [위치정보요약DB](https://www.data.go.kr/data/15050410/fileData.do) would locate nearly every 단지.
+
+1. Download the 서울, 경기 and 인천 files from juso.go.kr. Zip files can stay zipped.
+2. Name them so that they start with `address`, for example `address-seoul.zip`.
+3. Add them to the [raw-data release](https://github.com/MisterNunm/kr-realestate/releases/tag/raw-data): Edit, drop the files, Update release. The release is public.
+4. Start "Collect 단지 정보" under Actions, or wait for the next night.
+
+The reader was written without a real file. If the layout differs, the run stops with a message that names the file.
 
 ## Fields added to a complex
 
 - `parking`: `{"total", "above", "below", "units", "source"}`. `above`, `below` and `units` can be null.
 - `school`: `{"names", "basis"}`. More than one name means a 공동통학구역. The zone is found from the 단지's coordinate, so confirm the school with the 교육지원청 before relying on it.
 - `lat`, `lng`: WGS84.
+- `supply`: 공급면적 in ㎡ in the order of `areas`, null where unknown, absent when none is known. It is our own sum: 전용면적 plus the shared parts named 계단, 복도, 승강기, 벽체 and similar. 주차장, 기계실, 관리사무소 and similar rooms are left out. It is dropped when 전용률 falls outside 60-88%.
 - Anything unknown stays `null`. A parking count of 0 is treated as unknown, and so is one below 0.1 or above 5 per household, because the Seoul list contains placeholders such as 1 space for 834 households.
 
 ## Matching
 
 - Seoul list to 단지: road address, then 동 and name, then 동, build year and exact 세대수 if only one fits. A row for a separate 임대 block or for a rebuilt site is not attached.
+- K-apt to 단지 in 경기 and 인천: 동 and name. A name inside the other name counts if the numbers agree and only one 단지 fits.
 - 실거래가 to 단지: same 지번 plus name or build year, then same 동 and name. If two fit, neither is used.
+- 화성 and parts of 인천 got new 시군구 codes in 2026. `buildings/regions.py` treats old and new codes as one place, and the 동 name tells them apart.
 - Some records cover several joined 단지. `parking.units` is then the household count of the whole group, so spaces per household stay correct.
-
-## Gaps
-
-- Coordinates, and so schools, are missing for most 아파트 under 150 세대. The 도로명주소 위치정보요약DB would fill them.
-- 공급면적 (평형) is not collected yet. It has to be added up unit by unit from the 건축물대장.
-- 경기, 인천, 오피스텔 and 빌라 are later phases.
