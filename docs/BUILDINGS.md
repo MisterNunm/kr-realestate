@@ -46,3 +46,8 @@ The reader was written without a real file. If the layout differs, the run stops
 - 실거래가 to 단지: same 지번 plus name or build year, then same 동 and name. If two fit, neither is used.
 - 화성 and parts of 인천 got new 시군구 codes in 2026. `buildings/regions.py` treats old and new codes as one place, and the 동 name tells them apart.
 - Some records cover several joined 단지. `parking.units` is then the household count of the whole group, so spaces per household stay correct.
+
+## Known limits
+
+- Coordinates taken from the shop file are the median of shops registered at the 단지's own address. Compared with the Seoul list, half are within 52 m and 90% within 174 m, so treat them as approximate.
+- 공급면적 stays empty where the register mixes shared area into the private area (for example 은마, "아파트(일부공유면적포함)") or where the result falls outside a 전용률 of 60-88%.
