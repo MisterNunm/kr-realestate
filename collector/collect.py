@@ -10,8 +10,8 @@ from .regions import SIDO
 START_YEAR = 2017
 # DONE: nothing is missing. LATER: the daily limit is used up. AGAIN: run again now.
 DONE, LATER, AGAIN, BROKEN = "done", "later", "again", "broken"
-# What to collect first: 아파트, then 오피스텔, 서울 before 경기 and 인천.
-PHASES = [(kind, sidos) for kind in ("apt", "offi") for sidos in (["11"], ["41", "28"])]
+# What to collect, in this order. 오피스텔 is for 서울 only.
+PHASES = [("apt", ["11"]), ("apt", ["41", "28"]), ("offi", ["11"])]
 WORKERS = 4
 MAX_GAVE_UP = 8  # failing months in a row before the run stops asking that API
 

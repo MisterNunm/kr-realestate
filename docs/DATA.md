@@ -15,7 +15,7 @@ The `Collect 실거래가` workflow runs daily at 03:17 Korea time. It needs the
 - Many GitHub machines cannot reach data.go.kr. A run that lands on one starts itself again on another. It does the same when time runs out, at most 15 times.
 - Each month is checked against the API's own `totalCount`. A month that does not match is not stored.
 - Raw rows are kept exactly as returned, as assets of the GitHub Release `raw-data`.
-- 오피스텔 (`offi`) needs its own approval on data.go.kr. Until then a run skips it without failing. The API files old deals under today's 시군구 codes, so `merged` in `regions.json` stays empty. More regions go in `collector/regions.py`, more APIs in `collector/api.py`.
+- 오피스텔 (`offi`) is collected for 서울 only, 아파트 for 서울, 경기 and 인천. `PHASES` in `collector/collect.py` sets this. The API files old deals under today's 시군구 codes, so `merged` in `regions.json` stays empty. More regions go in `collector/regions.py`, more APIs in `collector/api.py`.
 - Tests: `python3 -m unittest tests.test_collector`. All rows in them are made up.
 
 The `Publish page` workflow does steps 3 and 4 and puts `site/` on GitHub Pages after every collection and every change to the page on `main`.
