@@ -1,16 +1,18 @@
-"""python -m buildings check | collect | enrich"""
+"""python -m buildings check | collect | enrich | locate FILE..."""
 
 import argparse
 import collections
-import math
+import datetime
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 from collector.regions import SIDO
 
-from . import api, enrich, match, regions
+from . import api, deals, enrich, match, regions
 
+USED = ("apt", "offi")  # 연립 and 다세대 are not on the page
+ADDRESS_POINTS = os.path.join(os.path.dirname(__file__), "address-points.jsonl.gz")
 OLD_FILE = "raw/buildings-11.jsonl.gz"  # 서울 only, until the first 수도권 run
 
 
@@ -41,11 +43,12 @@ def lots_of(records):
 def look_up(client, records, folder, limit, minutes):
     """Fill the caches from both APIs at the same time. They have separate daily limits.
 
-    서울 comes first, then the biggest 단지. 빌라 wait for phase 3.
+    서울 아파트 come first, then 경기 and 인천, then 오피스텔. The biggest 단지 lead each group,
+    and a new 단지 of unknown size counts as 300 세대.
     """
     start = time.monotonic()
-    ranked = sorted((r for r in records if r["type"] == "apt"),
-                    key=lambda r: (r["region"][:2] != "11", -(r["units"] or 0)))
+    ranked = sorted((r for r in records if r["type"] in USED),
+                    key=lambda r: (r["type"] != "apt", r["region"][:2] != "11", -(r["units"] or 300)))
 
     def kapt():
         # 단지 without 주차 first. The rest only gain the 지상/지하 split.
@@ -56,10 +59,10 @@ def look_up(client, records, folder, limit, minutes):
     def register():
         # Without K-apt first: for the others the K-apt lookup may already be enough.
         missing = [r for r in ranked if not r["parking"] and api.lot_params(r)]
-        missing.sort(key=lambda r: bool(r.get("kapt")))
+        missing.sort(key=lambda r: (r["type"] != "apt", bool(r.get("kapt"))))
         api.fill(f"{folder}/register.jsonl.gz", lots_of(missing), lambda lot: api.register(client, lot),
                  limit, start + minutes * 36, old=f"{folder}/register-11.jsonl.gz")
-        api.fill(f"{folder}/supply.jsonl.gz", lots_of(r for r in ranked if api.lot_params(r)),
+        api.fill(f"{folder}/supply.jsonl.gz", lots_of(r for r in ranked if r["type"] == "apt" and api.lot_params(r)),
                  lambda lot: api.supply_table(client, lot), limit // 3, start + minutes * 60)
 
     with ThreadPoolExecutor(2) as pool:
@@ -103,6 +106,10 @@ def collect(path, limit, minutes):
     print(f"서울시 공동주택 아파트 정보: {len(seoul)} rows, matched by",
           dict(match.add_seoul(seoul_records, seoul)))
     records += seoul_records[before:]
+    apartments = deals.read(folder, "apt", "apt-trade-*", f"apt-rent-*-{datetime.date.today().year}")
+    found = deals.new_apartments(apartments, records), deals.offi(folder, records)
+    print(f"only in the deals: {len(found[0])} 아파트 단지, {len(found[1])} 오피스텔 lots")
+    records += found[0] + found[1]
 
     if key:
         codes = [c for sido in ("28", "41") for c in SIDO[sido][1]]
@@ -116,9 +123,9 @@ def collect(path, limit, minutes):
                          limit, time.monotonic() + minutes * 24, workers=2)
         print("K-apt by address:", dict(match.add_kapt_addresses(records, bases)))
 
-    spots = places.Places()
-    if places.add_address_files(spots, folder):
-        print("address file:", spots.apply(records, ("apt", "villa")))
+    spots = places.Places.load(ADDRESS_POINTS, "위치정보요약DB")
+    if spots:
+        print("located by the address file:", spots.apply(records, USED))
     info = sources.portal_info(sources.SHOPS)
     shops = places.Places.load(f"{folder}/shop-points.jsonl.gz", info[0])
     if not shops:  # a new file four times a year, and a slow download
@@ -127,37 +134,53 @@ def collect(path, limit, minutes):
         shops.save(f"{folder}/shop-points.jsonl.gz", info[0])
         print(f"{info[0]}: {used} shops used")
     print("shop points:", len(shops.points))
-    check_places(records, shops)
-    print("located by shops:", shops.apply(records, ("apt", "villa")))
+    check_places(records, "shop", shops.find)
+    check_places(records, "estimated", shops.estimate)
+    print("located by shops:", shops.apply(records, USED))
+    print("estimated from the neighbours on the road:", shops.apply(records, USED, estimate=True))
 
     zones = schools.Zones(file(sources.ZONE_FILE), sources.portal_standard(sources.LINK_TABLE))
     for record in records:
         if record["lat"]:
-            record["school"] = zones.at(record["lat"], record["lng"])
+            record["school"] = zones.at(record["lat"], record["lng"], 100 if record.get("approx") else 0)
     apply_caches(records, folder)
     if key and limit:
         look_up(client, records, folder, limit, minutes - (time.monotonic() - start) / 60)
         apply_caches(records, folder)
+    # 빌라 were only needed to notice lots with more than one 단지.
+    records = [r for r in records if r["type"] in USED]
     report(records)
     enrich.save(path, records)
 
 
-def check_places(records, spots):
-    """Where the Seoul list has a point too, how far off is the shop point?"""
+def locate(path, files):
+    """Keep only the points of our 단지 from the 위치정보요약DB. The file itself stays private."""
+    from . import places  # needs requirements.txt
+    spots = places.Places()
+    places.add_address_files(spots, files)
+    spots.keep(enrich.load(path))
+    spots.save(ADDRESS_POINTS, "위치정보요약DB")
+    print(f"{ADDRESS_POINTS}: {len(spots.points)} 단지 addresses")
+
+
+def check_places(records, name, find):
+    """Where a record has a point already, how far off is the one from another source?"""
+    from . import places
     far = []
     for record in records:
-        point = record["lat"] and spots.find(record)
+        point = record["lat"] and find(record)
         if point:
-            far.append(math.hypot((point[0] - record["lat"]) * 111_000, (point[1] - record["lng"]) * 88_000))
+            far.append(places.metres(point, (record["lat"], record["lng"])))
     if far:
         far.sort()
-        print(f"shop points against the Seoul list: {len(far)} 단지, half within {far[len(far) // 2]:.0f} m,",
+        print(f"{name} points against the Seoul list: {len(far)} 단지, half within {far[len(far) // 2]:.0f} m,",
               f"90% within {far[len(far) * 9 // 10]:.0f} m, {sum(d > 500 for d in far)} over 500 m")
 
 
 def main():
     parser = argparse.ArgumentParser(prog="buildings")
-    parser.add_argument("command", choices=["check", "collect", "enrich"])
+    parser.add_argument("command", choices=["check", "collect", "enrich", "locate"])
+    parser.add_argument("files", nargs="*", help="위치정보요약DB files for locate")
     parser.add_argument("--file", default="raw/buildings.jsonl.gz")
     parser.add_argument("--data", default="site/data")
     parser.add_argument("--limit", type=int, default=4500, help="most lookups per API and run")
@@ -169,6 +192,8 @@ def main():
             raise SystemExit("This machine cannot reach the Korean sites.")
     elif args.command == "collect":
         collect(args.file, args.limit, args.minutes)
+    elif args.command == "locate":
+        locate(args.file, args.files)
     elif args.command == "enrich" and not os.path.exists(args.file) and os.path.exists(OLD_FILE):
         enrich.enrich(args.data, enrich.load(OLD_FILE))
     elif not os.path.exists(args.file):

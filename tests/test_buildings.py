@@ -1,16 +1,15 @@
 """All rows here are made up."""
 
+import importlib.util
 import io
 import json
 import os
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 
-import io
-import zipfile
-
-from buildings import api, enrich, match, places, supply
+from buildings import api, deals, enrich, match, places, supply
 
 
 def id_row(number, address, name, road, kind="1", built="2003-12-26", units="100"):
@@ -115,6 +114,84 @@ class Matching(unittest.TestCase):
                 with open(f"{folder}/summary/{path}", "w") as file:
                     json.dump(table, file)
             self.assertEqual(enrich.deal_counts(folder), {("apt", "11590", 0): 3, ("offi", "11590", 0): 3})
+
+
+class Deals(unittest.TestCase):
+    def test_new_apartments(self):
+        known = match.from_id_file([id_row("a", "서울특별시 동작구 가상동 1", "하나아파트", "가상로 1")], {"11"})
+        item = {"umdNm": "가상동", "jibun": "1", "aptNm": "하나", "buildYear": "2003",
+                "roadNm": "가상로", "roadNmBonbun": "00059", "roadNmBubun": "00002"}
+        with tempfile.TemporaryDirectory() as folder:
+            enrich.save(f"{folder}/apt-trade-11-2026.jsonl.gz", [{"region": "11590", "month": "202601", "items": [
+                item, {**item, "jibun": "5", "aptNm": "새단지", "buildYear": "2026"}]}])
+            buildings = deals.read(folder, "apt", "apt-trade-*")
+        records = deals.new_apartments(buildings, known)
+        self.assertEqual([(r["names"], r["bjd"]) for r in records], [(["새단지"], "1159010500")])
+        self.assertEqual(records[0]["road"], "가상로 59-2")
+
+    def test_rent_spells_the_road_differently(self):
+        self.assertEqual(deals.road_address({
+            "roadnm": "난계로29길 55", "roadnmbonbun": "00055", "roadnmbubun": "00000"}), "난계로29길 55")
+        self.assertIsNone(deals.road_address({"roadnm": ""}))
+
+    def test_one_record_per_lot(self):
+        known = [{"region": "11590", "dong": "가상동", "bjd": "1159010500"}]
+        item = {"umdNm": "가상동", "jibun": "7", "offiNm": "하나 타워", "buildYear": "2010"}
+        with tempfile.TemporaryDirectory() as folder:
+            enrich.save(f"{folder}/offi-rent-11-2026.jsonl.gz", [{"region": "11590", "month": "202601", "items": [
+                item, item, {**item, "offiNm": "하나타워(주상복합)"}, {**item, "jibun": ""}]}])
+            records = deals.offi(folder, known)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["names"], ["하나 타워", "하나타워(주상복합)"])
+        self.assertEqual(api.lot_params(records[0])["bjdongCd"], "10500")
+        self.assertIsNotNone(enrich.Index(records).find("11590", {
+            "type": "offi", "dong": "가상동", "jibun": "7", "name": "하나타워", "built": 2010}))
+
+
+class Estimates(unittest.TestCase):
+    def test_neighbours_on_the_road(self):
+        spots = places.Places()
+        for number, lat in (("10", 37.5000), ("20", 37.5010), ("31", 37.5100), ("60-1", 37.52), ("99", 37.6)):
+            spots.add(("11590", "road", f"가상로 {number}"), lat, 127.0)
+
+        def at(number):
+            return spots.estimate({"region": "11590", "road": f"가상로 {number}"})
+        self.assertAlmostEqual(at("14")[0], 37.5004)  # between 10 and 20
+        self.assertEqual(at("60")[0], 37.52)  # another entrance of the same number
+        self.assertEqual(at("100")[0], 37.6)  # next door
+        self.assertIsNone(at("25"))  # 20 and 31 are too far apart for their numbers
+        self.assertIsNone(at("80"))  # no neighbour close enough
+        self.assertIsNone(spots.estimate({"region": "11590", "road": None}))
+
+    def test_estimates_are_marked(self):
+        spots = places.Places()
+        spots.add(("11590", "road", "가상로 1"), 37.5, 127.0)
+        records = [{"region": "11590", "road": f"가상로 {n}", "type": "apt", "lat": None, "lng": None,
+                    "dong": "", "jibun": None} for n in (1, 2)]
+        spots.apply(records)
+        spots.apply(records, estimate=True)
+        self.assertNotIn("approx", records[0])
+        self.assertTrue(records[1]["approx"])
+
+
+@unittest.skipUnless(importlib.util.find_spec("pyproj"), "needs buildings/requirements.txt")
+class AddressFile(unittest.TestCase):
+    def test_layout_and_what_is_kept(self):
+        def line(number, x="953900.0", y="1952000.0"):
+            return "|".join(["11590", "1", "1159010500", "서울특별시", "동작구", "가상동", "115903000001", "가상로",
+                             "0", number, "0", "", "06900", "", "0", "", x, y])
+        records = [{"region": "11590", "road": "가상로 1", "type": "apt", "lat": None, "lng": None, "dong": "", "jibun": None}]
+        with tempfile.TemporaryDirectory() as folder:
+            source, saved = f"{folder}/entrc_seoul.txt", f"{folder}/points.jsonl.gz"
+            with open(source, "w", encoding="cp949") as file:
+                file.write("\r\n".join([line("1"), line("2"), line("3", "", "")]))
+            spots = places.Places()
+            self.assertEqual(places.add_address_files(spots, [source]), 2)
+            spots.keep(records)
+            spots.save(saved, "x")
+            self.assertEqual(places.Places.load(saved, "x").apply(records), {"11": 1})
+        self.assertAlmostEqual(records[0]["lat"], 37.565, 2)
+        self.assertAlmostEqual(records[0]["lng"], 126.978, 2)
 
 
 class Api(unittest.TestCase):

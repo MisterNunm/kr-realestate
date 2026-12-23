@@ -92,6 +92,9 @@ def enrich(data, records, log=print):
                 for field in FIELDS:
                     item[field] = record[field]
                     total[field] += record[field] is not None
+                if record.get("approx"):
+                    item["approx"] = True
+                    total["approx"] += 1
                 supply = for_areas(record.get("supply"), item["areas"]) if record.get("supply") else None
                 if supply:
                     item["supply"] = supply
