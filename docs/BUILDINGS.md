@@ -25,7 +25,7 @@ K-apt's own Excel file is not used, because the site refuses automated downloads
 
 Building numbers in Korea follow the distance along the road: two numbers are 20 m. A 단지 without a known point is placed between the known buildings on both sides of it on its road, or at a neighbour at most two numbers away. It is left empty if there is no such neighbour. The complex then has `approx: true`.
 
-Tested by hiding 40,000 known addresses: the median error was 7 to 33 m depending on the case, and 90% were within 25 to 118 m. Roads with few shops may do worse. A school is given to an estimated point only if the 통학구역 is the same 60 m around it.
+Compared with the points of the Seoul list, the median error is 45 m for 단지 with 50-149 세대, 55 m for 150-299 and 110 m for 300 or more, where the site itself is large. 90% are within 126, 135 and 263 m. Below 50 세대, the size that most often needs an estimate, the list has too few 단지 to tell (12). A school is given to an estimated point only if the 통학구역 is the same 100 m around it.
 
 The 도로명주소 coordinate file and API would be exact, but they are only for businesses. If the file ever becomes available, `python -m buildings locate FILE...` keeps only the coordinates of our 단지 in `buildings/address-points.jsonl.gz`. Commit that file, never the source file.
 

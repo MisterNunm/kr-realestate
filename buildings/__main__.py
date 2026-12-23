@@ -142,7 +142,7 @@ def collect(path, limit, minutes):
     zones = schools.Zones(file(sources.ZONE_FILE), sources.portal_standard(sources.LINK_TABLE))
     for record in records:
         if record["lat"]:
-            record["school"] = zones.at(record["lat"], record["lng"], 60 if record.get("approx") else 0)
+            record["school"] = zones.at(record["lat"], record["lng"], 100 if record.get("approx") else 0)
     apply_caches(records, folder)
     if key and limit:
         look_up(client, records, folder, limit, minutes - (time.monotonic() - start) / 60)

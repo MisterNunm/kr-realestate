@@ -45,7 +45,7 @@ jobs:
         run: |
           mkdir -p deals
           year=$(TZ=Asia/Seoul date +%Y)
-          if gh release download raw-data --dir deals --pattern "apt-*-$year.jsonl.gz"; then
+          if gh release download raw-data --dir deals --pattern "apt-*-$year.jsonl.gz" --pattern "offi-*-$year.jsonl.gz"; then
             python3 -m collector build --raw deals | tail -1
             python3 -m buildings enrich
           fi
