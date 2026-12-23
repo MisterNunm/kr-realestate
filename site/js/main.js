@@ -5,6 +5,7 @@ import { areaShort, count, money, nameOf, supplyName, TYPE_NAMES } from './forma
 import { createMap } from './map.js';
 import { openDetail, setupDetail } from './detail.js';
 import { createTargets } from './targets.js';
+import { regionsFor } from './groups.js';
 
 const PAGE = 60;
 const form = $('filters');
@@ -247,13 +248,15 @@ setupDetail(() => { open = null; saveHash(); });
 addEventListener('hashchange', () => location.reload());
 
 async function loadSido(sido) {
-  const list = regions.filter((r) => r.sido === sido && meta.coverage.apt?.[r.code]);
-  if (view === 'targets') showCoverage(list, 'apt');
+  const list = regionsFor(sido, regions.filter((r) => meta.coverage.apt?.[r.code]));
+  if (view === 'targets') showCoverage(list.filter((r) => r.sido === sido), 'apt');
   const [rows] = await Promise.all([
     list.length ? loadSummary('apt', list.map((r) => r.code)) : [],
     pool(list, 8, (r) => ensure(r.code, 'apt')),
   ]);
-  return { rows, regions: list, complexes: loaded.apt };
+  // A summary file holds a whole 시/도, so keep only the regions asked for.
+  const codes = new Set(list.map((r) => r.code));
+  return { rows: rows.filter((x) => codes.has(x.region)), regions: list, complexes: loaded.apt };
 }
 
 function showTab(next) {

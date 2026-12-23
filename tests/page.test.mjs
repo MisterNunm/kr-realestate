@@ -4,7 +4,7 @@ import { area, floorName, isoDate, money, nameOf, parking, supplyName, distance,
 import { commuteTo, DEFAULTS, findStation, fromHash, search, toHash, tripTime, nearestStation } from '../site/js/filter.js';
 import { median, monthly, niceTicks, tickDigits } from '../site/js/chart.js';
 import { exactOnly, pickDeals } from '../site/js/data.js';
-import { bandOf, groupsOf, SEOUL_GROUPS } from '../site/js/groups.js';
+import { bandOf, groupOf, groupsOf, regionsFor, SEOUL_GROUPS } from '../site/js/groups.js';
 import { TARGET_DEFAULTS, targets } from '../site/js/targets.js';
 
 const c = (o) => ({ name: '테스트', dong: '시험동', built: 2010, areas: [59.9, 84.9], parking: null, commute: null, ...o });
@@ -149,8 +149,27 @@ test('매수 후보: every 서울 구 is in exactly one region', () => {
   const all = SEOUL_GROUPS.flatMap(([, parts]) => parts);
   assert.equal(all.length, 25);
   assert.equal(new Set(all).size, 25);
-  const rows = groupsOf('서울', [{ code: '1', name: '강남구', sido: '서울' }, { code: '2', name: '새구', sido: '서울' }, { code: '3', name: '중구', sido: '인천' }]);
-  assert.deepEqual(rows.map((g) => [g.name, g.codes]), [['강남권', ['1']], ['기타', ['2']]]);
+});
+
+test('매수 후보: named areas are taken out of their 시 or 구', () => {
+  const at = (sido, name, dong, apt) => groupOf({ sido, name }, { dong, name: apt });
+  assert.equal(at('서울', '송파구', '장지동', '위례아이파크'), '위례');
+  assert.equal(at('서울', '송파구', '장지동', '송파파인타운1단지'), '송파권');
+  assert.equal(at('경기', '하남시', '학암동', null), '위례');
+  assert.equal(at('경기', '성남시 분당구', '백현동', '백현마을5단지'), '동판교');
+  assert.equal(at('경기', '성남시 분당구', '정자동', '가'), '분당');
+  assert.equal(at('경기', '용인시 수지구', '상현동', '광교상떼빌파크뷰'), '용인시');
+  assert.equal(at('경기', '용인시 기흥구', '중동', '가'), '용인시');
+  assert.equal(at('경기', '부천시 원미구', '중동', '가'), '중동');
+  assert.equal(at('인천', '서해구', '가정동', '가'), '서해구');
+  const regions = [['경기', '성남시 분당구'], ['경기', '성남시 수정구'], ['경기', '성남시 중원구'], ['경기', '구리시'], ['경기', '화성시 동탄구'], ['경기', '화성시 병점구'], ['서울', '송파구']]
+    .map(([sido, name], i) => ({ sido, name, code: String(i) }));
+  const rows = groupsOf('경기', regions);
+  assert.deepEqual(rows.filter((g) => !g.named).map((g) => [g.name, g.without, g.parts]), [
+    ['성남시', ['서판교', '동판교', '분당', '위례'], ['수정', '중원']], ['화성시', ['동탄'], []]]);
+  assert.ok(rows.some((g) => g.name === '구리') && rows.some((g) => g.name === '위례'));
+  assert.deepEqual(regionsFor('경기', regions).length, 7);
+  assert.deepEqual(groupsOf('서울', regions).map((g) => g.name), ['위례', '송파권']);
 });
 
 test('매수 후보: one entry per building and range, from 12-month medians only', () => {

@@ -2,7 +2,7 @@
 import { $, h } from './dom.js';
 import { AREAS, commuteTo, findStation, nearestStation, tripTime } from './filter.js';
 import { areaShort, count, distance, households, money, nameOf, NONE, perUnit, schoolName } from './format.js';
-import { bandOf, BANDS, groupsOf } from './groups.js';
+import { bandOf, BANDS, groupOf, groupsOf } from './groups.js';
 
 export const TARGET_DEFAULTS = {
   sido: '서울', group: '', band: '', gu: '', area: '', built: '', units: '', parking: '', station: '', deals: '', dest: '', mins: '', order: 'deals',
@@ -103,7 +103,7 @@ export function createTargets({ load, getRail, onOpen, onChange }) {
     }
     if (id !== run) return;
     data = next;
-    hits = targets(data.rows, data.complexes, f, f.dest ? rail : null);
+    select();
     limit = PAGE;
     const unknown = f.dest && findStation(rail, f.dest) < 0;
     $('t-status').textContent = unknown ? `"${f.dest}" 역을 찾을 수 없습니다. 목록에서 골라 주세요.`
@@ -112,12 +112,22 @@ export function createTargets({ load, getRail, onOpen, onChange }) {
     drawList();
   }
 
+  /** Finds the hits and puts each building in its one region. */
+  function select() {
+    const byCode = new Map(data.regions.map((r) => [r.code, r]));
+    hits = targets(data.rows, data.complexes, f, f.dest ? rail : null);
+    for (const x of hits) x.group = groupOf(byCode.get(x.region), x.c);
+  }
+
+  const label = (g) => g.name + (g.without.length ? ` (${g.without.join(', ')} 제외)` : '');
+
   function drawGrid() {
     const groups = groupsOf(f.sido, data.regions);
-    const at = new Map(groups.flatMap((g) => g.codes.map((code) => [code, g.name])));
+    const shown = new Set(groups.map((g) => g.name));
     const n = new Map();
     for (const x of hits) {
-      const k = `${at.get(x.region)}/${x.band}`;
+      if (!shown.has(x.group)) continue;
+      const k = `${x.group}/${x.band}`;
       n.set(k, (n.get(k) ?? 0) + 1);
     }
     const top = Math.max(1, ...n.values());
@@ -132,7 +142,8 @@ export function createTargets({ load, getRail, onOpen, onChange }) {
     $('t-grid').replaceChildren(
       h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, '지역'), BANDS.map((b) => h('th', { scope: 'col' }, b[2])))),
       h('tbody', {}, groups.map((g) => h('tr', {},
-        h('th', { scope: 'row' }, g.name, g.parts.length > 0 && h('span', { class: 'sub' }, g.parts.map((p) => p.replace(/구$/, '')).join(', '))),
+        h('th', { scope: 'row' }, g.name, g.without.length > 0 && h('span', { class: 'sub' }, `${g.without.join(', ')} 제외`),
+          g.parts.length > 0 && h('span', { class: 'sub' }, g.parts.join(', '))),
         BANDS.map((_, i) => cell(g, i))))));
   }
 
@@ -150,12 +161,14 @@ export function createTargets({ load, getRail, onOpen, onChange }) {
     $('t-list').hidden = !group;
     if (!group) return;
     const names = new Map(data.regions.map((r) => [r.code, r.name]));
-    $('t-gu').parentElement.hidden = group.codes.length < 2;
-    $('t-gu').replaceChildren(h('option', { value: '' }, '전체'), ...group.codes.map((code) => h('option', { value: code }, names.get(code))));
-    if (!group.codes.includes(f.gu)) f.gu = '';
+    const inCell = hits.filter((x) => x.band === +f.band && x.group === group.name);
+    const codes = [...new Set(inCell.map((x) => x.region))].sort((a, b) => names.get(a).localeCompare(names.get(b), 'ko'));
+    if (!codes.includes(f.gu)) f.gu = '';
+    $('t-gu').parentElement.hidden = codes.length < 2;
+    $('t-gu').replaceChildren(h('option', { value: '' }, '전체'), ...codes.map((code) => h('option', { value: code }, names.get(code))));
     $('t-gu').value = f.gu;
-    const shown = hits.filter((x) => x.band === +f.band && (f.gu ? x.region === f.gu : group.codes.includes(x.region)));
-    $('t-title').textContent = `${f.sido} ${group.name} ${BANDS[+f.band][2]}: ${count(shown.length)}개 단지`;
+    const shown = f.gu ? inCell.filter((x) => x.region === f.gu) : inCell;
+    $('t-title').textContent = `${label(group)} ${BANDS[+f.band][2]}: ${count(shown.length)}개 단지`;
     const withTrip = !!f.dest && findStation(rail, f.dest) >= 0;
     const heads = ['단지', '12개월 중앙값', '거래', '최근 거래', '세대수', '주차', '배정 초등학교', '가까운 역 (직선거리)', withTrip && `${rail.stations[findStation(rail, f.dest)].name}까지`].filter(Boolean);
     const td = (label, value) => h('td', { 'data-l': label, class: value == null ? 'none' : null }, h('div', {}, value ?? NONE));
@@ -193,7 +206,7 @@ export function createTargets({ load, getRail, onOpen, onChange }) {
   });
   form.addEventListener('submit', (e) => e.preventDefault());
   form.addEventListener('reset', (e) => { e.preventDefault(); clearTimeout(timer); f = { ...TARGET_DEFAULTS, sido: f.sido }; refresh(); });
-  $('t-order').addEventListener('change', () => { f = { ...f, order: $('t-order').value }; hits = targets(data.rows, data.complexes, f, f.dest ? rail : null); drawList(); onChange(); });
+  $('t-order').addEventListener('change', () => { f = { ...f, order: $('t-order').value }; select(); drawList(); onChange(); });
   $('t-gu').addEventListener('change', () => { f = { ...f, gu: $('t-gu').value }; limit = PAGE; drawList(); onChange(); });
   $('t-more').addEventListener('click', () => { limit += PAGE; drawList(); });
 

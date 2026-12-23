@@ -1,8 +1,10 @@
 // Regions and price ranges of the 매수 후보 tab. Change them here.
-// Our own grouping of the 25 구, by everyday usage. 경기 and 인천 are shown per 시군구.
+
+// The 25 구 of 서울 in our own grouping.
 export const SEOUL_GROUPS = [
   ['강서권', ['강서구', '양천구']],
-  ['서남권', ['영등포구', '구로구', '금천구', '동작구', '관악구']],
+  ['서남권', ['영등포구', '구로구', '금천구']],
+  ['동작·관악', ['동작구', '관악구']],
   ['강남권', ['강남구', '서초구']],
   ['강동권', ['강동구']],
   ['송파권', ['송파구']],
@@ -13,6 +15,50 @@ export const SEOUL_GROUPS = [
   ['동북권', ['강북구', '도봉구', '노원구']],
   ['시내', ['종로구', '중구', '용산구']],
   ['서북권', ['은평구', '서대문구', '마포구']],
+];
+
+/**
+ * Areas with a name of their own, taken out of the 시 or 구 they lie in. The first match counts.
+ * A place is [시도, 시군구, 법정동, rule]. Without 법정동 the whole 시군구 belongs to the area. Where a 법정동 is
+ * only partly inside, `only` or `except` picks 단지 by name. The names were checked against the 도로명 of each 단지.
+ * A 단지 that no rule places stays in its 시 or 구.
+ */
+export const NAMED_AREAS = [
+  ['위례', [
+    ['서울', '송파구', '장지동', { only: /위례|^송파더센트레|^송파와이즈더샵/ }],
+    ['서울', '송파구', '거여동', { only: /위례|^송파레이크|^포레나송파/ }],
+    ['경기', '성남시 수정구', '창곡동'], ['경기', '하남시', '학암동'],
+  ]],
+  ['서판교', [['경기', '성남시 분당구', '판교동'], ['경기', '성남시 분당구', '운중동'], ['경기', '성남시 분당구', '하산운동']]],
+  ['동판교', [['경기', '성남시 분당구', '삼평동'], ['경기', '성남시 분당구', '백현동']]],
+  ['분당', [['경기', '성남시 분당구']]],
+  ['죽전', [['경기', '용인시 수지구', '죽전동']]],
+  ['광교', [
+    ['경기', '수원시 영통구', '이의동'], ['경기', '수원시 영통구', '하동'],
+    ['경기', '수원시 영통구', '원천동', { only: /^광교/ }],
+    ['경기', '용인시 수지구', '상현동', { only: /^광교(경남아너스빌|더힐|자이더클래스|레이크포레|마을4)|^휴먼시아41단지/ }],
+  ]],
+  ['구리', [['경기', '구리시']]],
+  ['별내', [['경기', '남양주시', '별내동']]],
+  ['미사', [['경기', '하남시', '망월동'], ['경기', '하남시', '선동'], ['경기', '하남시', '풍산동', { only: /미사|^신안인스빌/ }]]],
+  ['일산', [['경기', '고양시 일산동구'], ['경기', '고양시 일산서구']]],
+  ['김포', [['경기', '김포시']]],
+  ['과천', [['경기', '과천시']]],
+  ['평촌', [
+    ['경기', '안양시 동안구', '평촌동', { only: /^(꿈마을|초원|향촌|귀인마을)/ }],
+    ['경기', '안양시 동안구', '호계동', { only: /^(목련|무궁화|샘마을)/ }],
+    ['경기', '안양시 동안구', '비산동', { only: /^(샛별|은하수|관악)/ }],
+    ['경기', '안양시 동안구', '관양동', { only: /^(공작|한가람)/ }],
+  ]],
+  ['동탄', [['경기', '화성시 동탄구']]],
+  ['운정', ['와동동', '야당동', '목동동', '동패동', '다율동']
+    .map((dong) => ['경기', '파주시', dong, ['동패동', '다율동'].includes(dong) ? { except: /^(책향기|숲속길|청석)마을/ } : undefined])],
+  ['중동', [['경기', '부천시 원미구', '중동']]],
+  ['검단', [['인천', '검단구']]],
+  ['검암', [['인천', '서해구', '검암동']]],
+  ['청라', [['인천', '서해구', '청라동']]],
+  ['송도', [['인천', '연수구', '송도동']]],
+  ['작전', [['인천', '계양구', '작전동']]],
 ];
 
 // 만원: [from, below). A price on the line belongs to the range that starts there.
@@ -27,17 +73,45 @@ export const BANDS = [
 
 export const bandOf = (price) => BANDS.findIndex(([from, below]) => price >= from && price < below);
 
-/** Rows of the grid for one 시도: [{name, codes, parts}]. Every region lands in exactly one row. */
+const inPlace = ([sido, region, dong, rule], r, c) => r.sido === sido && r.name === region && (!dong || c.dong === dong)
+  && (!rule?.only || rule.only.test(c.name ?? '')) && (!rule?.except || !rule.except.test(c.name ?? ''));
+
+/** 서울 groups 구, 경기 is by 시 or 군, 인천 by 구 or 군. */
+function plain(r) {
+  if (r.sido === '서울') return SEOUL_GROUPS.find(([, parts]) => parts.includes(r.name))?.[0] ?? r.name;
+  return r.sido === '경기' ? r.name.split(' ')[0] : r.name;
+}
+
+/** The one region of the tab that a building belongs to. */
+export const groupOf = (r, c) => NAMED_AREAS.find(([, places]) => places.some((p) => inPlace(p, r, c)))?.[0] ?? plain(r);
+
+/** Regions whose data one 시도 needs: its own, and those that share an area with it, such as 위례. */
+export function regionsFor(sido, regions) {
+  const shared = NAMED_AREAS.filter(([, places]) => places.some((p) => p[0] === sido)).flatMap(([, places]) => places);
+  return regions.filter((r) => r.sido === sido || shared.some((p) => p[0] === r.sido && p[1] === r.name));
+}
+
+const short = (name) => name.split(' ').at(-1).replace(/(.)구$/, '$1');
+
+/** Rows of the grid for one 시도: named areas first, then the rest: [{name, without, parts, named}]. */
 export function groupsOf(sido, regions) {
   const own = regions.filter((r) => r.sido === sido);
-  if (sido !== '서울') {
-    return own.map((r) => ({ name: r.name, codes: [r.code], parts: [] })).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  const has = (p) => regions.some((r) => r.sido === p[0] && r.name === p[1]);
+  const named = NAMED_AREAS.filter(([, places]) => places.some((p) => p[0] === sido && has(p))).map(([name, places]) => ({
+    name, named: true, without: [],
+    parts: places.filter(has).map(([, region, dong, rule]) => (dong ? `${dong}${rule ? ' 일부' : ''}` : region)),
+  }));
+  const rest = new Map(sido === '서울' ? SEOUL_GROUPS.map(([name]) => [name, null]) : []);
+  for (const r of [...own].sort((a, b) => a.name.localeCompare(b.name, 'ko'))) {
+    const inside = NAMED_AREAS.filter(([, places]) => places.some((p) => p[0] === sido && p[1] === r.name));
+    const name = plain(r);
+    if (!rest.get(name)) rest.set(name, { name, named: false, without: new Set(), parts: [] });
+    const g = rest.get(name);
+    inside.forEach(([x]) => g.without.add(x));
+    const whole = inside.some(([, places]) => places.some((p) => p[0] === sido && p[1] === r.name && !p[2]));
+    if (!whole) g.parts.push(short(r.name));
   }
-  const rows = SEOUL_GROUPS.map(([name, parts]) => {
-    const list = own.filter((r) => parts.includes(r.name));
-    return { name, codes: list.map((r) => r.code), parts: list.map((r) => r.name) };
-  });
-  const rest = own.filter((r) => !SEOUL_GROUPS.some(([, parts]) => parts.includes(r.name)));
-  if (rest.length) rows.push({ name: '기타', codes: rest.map((r) => r.code), parts: rest.map((r) => r.name) });
-  return rows.filter((g) => g.codes.length);
+  return [...named, ...[...rest.values()].filter((g) => g?.parts.length).map((g) => ({
+    ...g, without: [...g.without], parts: g.parts.length > 1 || sido === '서울' ? g.parts : [],
+  }))];
 }
