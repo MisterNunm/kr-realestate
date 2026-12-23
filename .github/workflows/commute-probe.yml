@@ -1,0 +1,37 @@
+name: Check commute sources
+on:
+  push:
+    paths: [".github/workflows/commute-probe.yml"]
+permissions:
+  contents: read
+jobs:
+  speeds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cat > probe.py <<'P'
+          import io, zipfile
+          from buildings.sources import portal_file, decode
+          name, raw = portal_file("15069020")
+          print(name, len(raw), raw[:4])
+          parts = [("file", raw)]
+          if raw[:2] == b"PK":
+              z = zipfile.ZipFile(io.BytesIO(raw))
+              parts = [(i.filename, z.read(i)) for i in z.infolist()]
+          for part, data in parts:
+              lines = decode(data).splitlines()
+              print(part, len(data), len(lines))
+              print("\n".join(lines[:6]))
+          P
+          python3 probe.py
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          for u in https://www.its.go.kr/nodelink/nodelinkRef "https://data.kric.go.kr/rips/M_01_01/detail.do?id=900"; do
+            curl -sSL -m 60 -A "Mozilla/5.0" -o page.html -w "%{http_code} %{size_download} %{url_effective}\n" "$u" || continue
+            grep -niE "download|fileDown|\.zip|atch|다운로드|이용허락|저작권|공공누리" page.html | cut -c1-260 | head -50
+          done
