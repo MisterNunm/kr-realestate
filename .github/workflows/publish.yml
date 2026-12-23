@@ -3,9 +3,10 @@ on:
   workflow_run:
     workflows: ["Collect 실거래가", "Build commute data"]
     types: [completed]
+    branches: [main]
   push:
     branches: [main]
-    paths: ["site/**", "collector/build.py", "buildings/enrich.py", "pipeline/commute/enrich.py", ".github/workflows/publish.yml"]
+    paths: ["site/**", "collector/build.py", "buildings/enrich.py", "pipeline/commute/enrich.py", ".github/build-page.sh", ".github/workflows/publish.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,39 +16,27 @@ concurrency:
   group: publish
 jobs:
   publish:
-    # workflow_run also fires for other branches
-    if: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.head_branch == 'main') }}
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.again.outputs.page_url || steps.deploy.outputs.page_url }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - name: Get the raw files
-        run: |
-          mkdir -p raw
-          count=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.tag_name == "raw-data") | .assets[]] | length')
-          if [ "$count" != 0 ]; then
-            gh release download raw-data --dir raw --pattern "*.jsonl.gz"
-            gh release download raw-data --dir raw --pattern "commute-*.json.gz" || echo "::notice::No commute data yet"
-          fi
-      - run: python3 -m collector build
-      - name: Add coordinates, 주차 and 배정 초등학교
-        if: ${{ hashFiles('site/data/meta.json') != '' }}
-        run: python3 -m buildings enrich
-      - name: Add commute and driving times
-        if: ${{ hashFiles('site/data/meta.json') != '' && hashFiles('raw/commute-rail.json.gz') != '' && hashFiles('raw/commute-roads.json.gz') != '' }}
-        run: |
-          python3 -m venv /tmp/commute
-          /tmp/commute/bin/pip install -q -r pipeline/commute/requirements.txt
-          mkdir -p site/data/commute
-          gunzip -c raw/commute-rail.json.gz > site/data/commute/rail.json
-          /tmp/commute/bin/python -m pipeline.commute.enrich site/data raw/commute-roads.json.gz $(ls raw/commute-bus.json.gz raw/commute-stops.json.gz 2>/dev/null)
+      - name: Build the data for the page
+        run: sh .github/build-page.sh
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
       - id: deploy
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      # GitHub sometimes cannot find the file it just received. A second failure fails the run.
+      - if: ${{ steps.deploy.outcome == 'failure' }}
+        run: sleep 60
+      - id: again
+        if: ${{ steps.deploy.outcome == 'failure' }}
         uses: actions/deploy-pages@v4
