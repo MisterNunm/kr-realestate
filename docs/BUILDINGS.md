@@ -22,7 +22,7 @@ K-apt's own Excel file is not used, because the site refuses automated downloads
 
 ## No estimates
 
-The page is used to decide on buying a home, so a missing value stays empty. A coordinate is either from an official list (`point: "official"`) or the registered point of a shop at the 단지's own address (`point: "shop"`).
+The page is used to decide on buying a home, so a missing value stays empty. The building shapes come first, because the Seoul list has wrong points for some 단지 (잠실엘스 is 641 m off, 도림청구 19 km). A shop point more than 500 m from a point of the list replaces it. A coordinate is either from an official source (`point: "official"`) or the registered point of a shop at the 단지's own address (`point: "shop"`).
 
 The [GIS건물통합정보](https://www.data.go.kr/data/15083092/fileData.do) of 국토교통부 has the official shape of every building with its lot number (공공누리 type 1: name the source). V-World gives it out after a free personal login:
 

@@ -72,7 +72,7 @@ jobs:
       - name: Look up 주차 and 공급면적
         run: |
           if [ "$ON_MAIN" != true ]; then
-            python3 -m buildings collect --limit 15 --minutes 8
+            python3 -m buildings collect --limit 15 --minutes 5
             exit
           fi
           for round in 1 2 3 4 5 6 7 8; do # publish what is known about every 40 minutes

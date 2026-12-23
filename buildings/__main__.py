@@ -132,7 +132,7 @@ def collect(path, limit, minutes):
     if zips:
         sites = shapes.site_centres(zips, records)
         check_places(records, "site", sites.find)
-        print("located by building shapes:", sites.apply(records, USED))
+        print("located by building shapes:", sites.apply(records, USED, replace=lambda old, new: True))
     info = sources.portal_info(sources.SHOPS)
     shops = places.Places.load(f"{folder}/shop-points.jsonl.gz", info[0])
     if not shops:  # a new file four times a year, and a slow download
@@ -142,7 +142,10 @@ def collect(path, limit, minutes):
         print(f"{info[0]}: {used} shops used")
     print("shop points:", len(shops.points))
     check_places(records, "shop", shops.find)
-    print("located by shops:", shops.apply(records, USED, "shop"))
+    # Some points of the Seoul list are wrong by up to 19 km. With a shape too, the shop agreed
+    # with the shape in 59 of 64 such cases, so a shop far from the list wins.
+    print("located by shops:", shops.apply(
+        records, USED, "shop", lambda old, new: places.metres(old, new) > 500))
 
     zones = schools.Zones(file(sources.ZONE_FILE), sources.portal_standard(sources.LINK_TABLE))
     check_schools(records, shops, zones)
