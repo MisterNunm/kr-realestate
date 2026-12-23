@@ -101,4 +101,5 @@ def collect(client, store, today, refresh=3, minutes=300, home=None,
                     return BROKEN if BROKEN in outcome else AGAIN
     for kind, reason in stopped.items():
         log(f"{'/'.join(kind)} stopped: {reason}")
-    return next((o for o in (BROKEN, AGAIN, LATER) if o in outcome), DONE)
+    # Once a daily limit is used up, failed months wait for the next daily run too.
+    return next((o for o in (BROKEN, LATER, AGAIN) if o in outcome), DONE)

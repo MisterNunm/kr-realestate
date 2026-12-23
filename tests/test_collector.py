@@ -213,6 +213,14 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(self.run_collect(flaky), collect.AGAIN)
         self.assertEqual(len(seen), 2 * 2 * 24)
 
+    def test_used_up_limit_waits_even_with_failed_months(self):
+        fake = FakeApi(limit=20)
+
+        def flaky(url):
+            return (500, b"") if "DEAL_YMD=202501" in url else fake(url)
+
+        self.assertEqual(self.run_collect(flaky), collect.LATER)
+
     def test_one_type_only(self):
         fake = FakeApi()
         with mock.patch.object(collect, "PHASES", [("apt", ["11"]), ("offi", ["11"])]):
