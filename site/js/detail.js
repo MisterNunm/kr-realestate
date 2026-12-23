@@ -2,7 +2,7 @@ import { $, h } from './dom.js';
 import { loadDeals, loadRail } from './data.js';
 import { commuteTo, findStation, hasTransit, KEY_STATIONS, nearestStation, tripTime } from './filter.js';
 import { priceChart } from './chart.js';
-import { area, areaShort, count, DEAL_NAMES, distance, floorName, hasName, households, isoDate, money, nameOf, NONE, parking, TYPE_NAMES } from './format.js';
+import { area, areaShort, count, DEAL_NAMES, distance, floorName, hasName, households, isoDate, money, nameOf, NONE, parking, schoolName, schoolSplit, TYPE_NAMES } from './format.js';
 
 const PAGE = 50;
 const dialog = $('detail');
@@ -83,12 +83,14 @@ const sourced = (label, value, ...notes) => [h('dt', {}, label), h('dd', { class
 
 function homeFacts(c) {
   const home = households(c);
-  const school = c.school?.names?.length ? c.school.names.join(', ') : null;
+  const school = schoolName(c.school);
   const checkSchool = h('span', { class: 'sub' }, '한 학교로 정할 수 없는 위치입니다. ', link('학구도안내서비스', SCHOOL_ZONES), '에서 주소로 확인하세요.');
   return [
     sourced('세대수', home && `${count(home.total)}세대`, home && source(home.basis),
       home?.other && h('span', { class: 'sub' }, `${home.other.source}에는 ${count(home.other.total)}세대로 나옵니다. 한쪽은 함께 등록된 단지나 임대 동을 포함한 수일 수 있습니다.`)),
-    !school && c.lat != null ? [h('dt', {}, '배정 초등학교'), h('dd', { class: 'none' }, NONE, checkSchool)] : sourced('배정 초등학교', school && `${school}${c.school.names.length > 1 ? (c.school.split ? ' (동마다 다름)' : ' (공동통학구역)') : ''}`, source(c.school?.basis),
+    !school && c.lat != null ? [h('dt', {}, '배정 초등학교'), h('dd', { class: 'none' }, NONE, checkSchool)] : sourced('배정 초등학교', school, schoolSplit(c.school).map((x) => h('span', { class: 'sub' }, x)),
+      c.school?.near?.length > 0 && h('span', { class: 'sub warn' }, `가까이에 다른 통학구역(${c.school.near.join(', ')})이 있습니다. 사려는 동의 학교를 꼭 확인하세요.`),
+      source(c.school?.basis),
       h('span', { class: 'sub' }, '단지 위치를 통학구역 지도에 맞춰 찾은 결과이고, 큰 단지는 동마다 학교가 다를 수 있습니다. 계약 전에 ', link('학구도안내서비스', SCHOOL_ZONES), '에서 주소로 확인하세요.')),
   ];
 }

@@ -102,6 +102,7 @@ dialog::backdrop { background: rgb(20 32 26 / .45); }
 .facts.main dd { font-weight: 600; }
 .facts.main dd.none { font-weight: 400; }
 .facts.main .sub { display: block; font-weight: 400; }
+.facts.main .warn { color: var(--warn-ink); }
 .facts dt { color: var(--ink-2); }
 .facts dd { margin: 0; }
 .none { color: var(--ink-2); }
