@@ -13,10 +13,8 @@ SERVICES = {
     ("apt", "rent"): "RTMSDataSvcAptRent",
     ("offi", "trade"): "RTMSDataSvcOffiTrade",
     ("offi", "rent"): "RTMSDataSvcOffiRent",
-    ("villa", "trade"): "RTMSDataSvcRHTrade",
-    ("villa", "rent"): "RTMSDataSvcRHRent",
 }
-NAME_FIELD = {"apt": "aptNm", "offi": "offiNm", "villa": "mhouseNm"}
+NAME_FIELD = {"apt": "aptNm", "offi": "offiNm"}
 # Fields the build step cannot work without, next to the name.
 REQUIRED = {
     "trade": {"umdNm", "excluUseAr", "dealYear", "dealMonth", "dealDay", "dealAmount", "cdealType"},
