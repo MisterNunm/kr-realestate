@@ -154,11 +154,11 @@ test('매수 후보: every 서울 구 is in exactly one region', () => {
 test('매수 후보: named areas are taken out of their 시 or 구', () => {
   const at = (sido, name, dong, apt) => groupOf({ sido, name }, { dong, name: apt });
   assert.equal(at('서울', '송파구', '장지동', '위례아이파크'), '위례');
-  assert.equal(at('서울', '송파구', '장지동', '송파파인타운1단지'), '송파권');
+  assert.equal(at('서울', '송파구', '장지동', '송파파인타운1단지'), '강남권');
   assert.equal(at('경기', '하남시', '학암동', null), '위례');
-  assert.equal(at('경기', '성남시 분당구', '백현동', '백현마을5단지'), '동판교');
+  assert.equal(at('경기', '성남시 분당구', '백현동', '백현마을5단지'), '분당');
   assert.equal(at('경기', '성남시 분당구', '정자동', '가'), '분당');
-  assert.equal(at('경기', '용인시 수지구', '상현동', '광교상떼빌파크뷰'), '용인시');
+  assert.equal(at('경기', '용인시 수지구', '상현동', '광교상떼빌파크뷰'), '상현지구');
   assert.equal(at('경기', '용인시 기흥구', '중동', '가'), '용인시');
   assert.equal(at('경기', '부천시 원미구', '중동', '가'), '중동');
   assert.equal(at('인천', '서해구', '가정동', '가'), '서해구');
@@ -166,10 +166,11 @@ test('매수 후보: named areas are taken out of their 시 or 구', () => {
     .map(([sido, name], i) => ({ sido, name, code: String(i) }));
   const rows = groupsOf('경기', regions);
   assert.deepEqual(rows.filter((g) => !g.named).map((g) => [g.name, g.without, g.parts]), [
-    ['성남시', ['서판교', '동판교', '분당', '위례'], ['수정', '중원']], ['화성시', ['동탄'], []]]);
+    ['성남시', ['서판교', '동판교', '분당', '위례', '복정동'], ['수정', '중원']], ['화성시', ['동탄'], []]]);
+  assert.deepEqual(rows.find((g) => g.name === '분당').without, ['서판교', '동판교']);
   assert.ok(rows.some((g) => g.name === '구리') && rows.some((g) => g.name === '위례'));
   assert.deepEqual(regionsFor('경기', regions).length, 7);
-  assert.deepEqual(groupsOf('서울', regions).map((g) => g.name), ['위례', '송파권']);
+  assert.deepEqual(groupsOf('서울', regions).map((g) => g.name), ['위례', '강남권']);
 });
 
 test('매수 후보: one entry per building and range, from 12-month medians only', () => {
