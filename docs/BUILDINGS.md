@@ -9,6 +9,7 @@
 |---|---|---|
 | 단지 list, 지번, 도로명주소, 세대수, 사용승인일 | [한국부동산원 단지 식별정보](https://www.data.go.kr/data/15106861/fileData.do) | No |
 | 주차, coordinates (서울) | [서울시 공동주택 아파트 정보](https://data.seoul.go.kr/dataList/OA-15818/S/1/datasetView.do) | No |
+| Coordinates of other 단지, by road address | [행정안전부 어린이놀이시설](https://www.data.go.kr/data/15124519/openapi.do) in 주택단지 and [한국환경공단 전기차 충전소](https://www.data.go.kr/data/15076352/openapi.do) (공공누리 type 1: name 한국환경공단 and 행정안전부) | `DATA_GO_KR_KEY` |
 | Coordinates of other 단지 | [소상공인시장진흥공단 상가(상권)정보](https://www.data.go.kr/data/15083033/fileData.do): the point of a shop on the same lot or road address | No |
 | 통학구역 | [초등학교통학구역](https://www.data.go.kr/data/15159265/fileData.do) and [학교학구도연계정보](https://www.data.go.kr/data/15021158/standard.do) | No |
 | 주차 with 지상/지하 | K-apt [단지 목록](https://www.data.go.kr/data/15057332/openapi.do) and [기본 정보](https://www.data.go.kr/data/15058453/openapi.do) APIs | `DATA_GO_KR_KEY` |
@@ -40,7 +41,7 @@ The 도로명주소 coordinate file and API would be exact, but they are only fo
 
 - `parking`: `{"total", "above", "below", "units", "source"}`. `above`, `below` and `units` can be null.
 - `units`: `{"total", "source", "date"}`, 세대수 as the source states it. Absent if unknown. `other` holds the count of the Seoul list if it differs by more than 5%, because one of them then covers joined 단지 or 임대 blocks as well.
-- `point`: `official` or `shop`, where `lat` and `lng` come from. Absent without a coordinate.
+- `point`: `official`, `shop` or `facility` (a 놀이시설 or 충전소 at the 단지's road address, only where nothing else locates it), where `lat` and `lng` come from. Absent without a coordinate.
 - `school`: `{"names", "basis"}`. More than one name means a 공동통학구역. Every residential building of the 단지's lot is tested against the zones. When they are in different zones, `names` has all the schools, `split` is `true`, and `by` lists `{"names", "count", "buildings"}` per zone, with the 동 names of the official building file and the number of buildings. The building file lacks many 단지 built since about 2010. Those are tested at their one coordinate, and `near` lists the schools of other zones that begin within 200 m of it (50 m under 300 세대). Buildings on a second lot can be missed, so confirm the school with the 교육지원청 before relying on it.
 - `lat`, `lng`: WGS84.
 - `supply`: 공급면적 in ㎡ in the order of `areas`, null where unknown, absent when none is known. It is our own sum: 전용면적 plus the shared parts named 계단, 복도, 승강기, 벽체 and similar. 주차장, 기계실, 관리사무소 and similar rooms are left out. It is dropped when 전용률 falls outside 60-88%.
@@ -59,5 +60,6 @@ The 도로명주소 coordinate file and API would be exact, but they are only fo
 
 ## Known limits
 
+- 놀이시설 and 충전소 points, compared with the Seoul list (9,597 단지): half within 28 m, 90% within 87 m, 59 over 500 m. A road address whose places lie more than 150 m apart is dropped.
 - A shop can stand at the edge of a large 단지. Compared with the Seoul list, half of the shop points are within 52 m and 90% within 174 m. On 5,583 단지 with an official point, the shop point gave the same school in 99.2% of cases under 300 세대 and in 97.6% above.
 - 공급면적 stays empty where the register mixes shared area into the private area (for example 은마, "아파트(일부공유면적포함)") or where the result falls outside a 전용률 of 60-88%.

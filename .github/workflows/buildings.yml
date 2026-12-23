@@ -54,7 +54,7 @@ jobs:
           fi
       - name: Publish
         if: ${{ steps.reach.outputs.ok && env.ON_MAIN == 'true' }}
-        run: sh .github/buildings-publish.sh buildings kapt-list shop-points
+        run: sh .github/buildings-publish.sh buildings kapt-list shop-points facility-points
   lookups: # one answer at a time from the APIs, for hours
     needs: files
     if: ${{ needs.files.outputs.ok }}

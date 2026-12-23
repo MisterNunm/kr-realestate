@@ -12,6 +12,7 @@ from collector.regions import SIDO
 from . import api, deals, enrich, match, regions
 
 USED = ("apt", "offi")  # 연립 and 다세대 are not on the page
+FACILITIES = "놀이시설 and 전기차 충전소 " + datetime.date.today().strftime("%Y-%m")
 ADDRESS_POINTS = os.path.join(os.path.dirname(__file__), "address-points.jsonl.gz")
 OLD_FILE = "raw/buildings-11.jsonl.gz"  # 서울 only, until the first 수도권 run
 
@@ -90,7 +91,7 @@ def collect(path, limit, minutes):
     start = time.monotonic()
     if key and limit and not (client.reachable() and api.smoke(client)):
         raise SystemExit("The APIs do not answer properly from this machine. Run the workflow again.")
-    from . import places, schools, shapes, sources  # needs requirements.txt
+    from . import facilities, places, schools, shapes, sources  # needs requirements.txt
 
     def file(dataset):
         name, raw = sources.portal_file(dataset)
@@ -147,6 +148,15 @@ def collect(path, limit, minutes):
     # with the shape in 59 of 64 such cases, so a shop far from the list wins.
     print("located by shops:", shops.apply(
         rest, USED, "shop", lambda old, new: places.metres(old, new) > 500))
+    if key:
+        known = places.Places.load(f"{folder}/facility-points.jsonl.gz", FACILITIES)
+        if not known:  # new each month, and about 450 pages
+            known = facilities.collect(list(facilities.playgrounds(key)) + list(facilities.chargers(key)))
+            known.save(f"{folder}/facility-points.jsonl.gz", FACILITIES)
+        print("road addresses of 놀이시설 and 충전소:", len(known.points))
+        check_places(records, "facility", known.find)
+        print("located by 놀이시설 and 충전소:", known.apply(
+            [r for r in records if not r["lat"]], USED, "facility"))
     print("located by the same road address:", places.apply_same_address(records))
 
     zones = schools.Zones(file(sources.ZONE_FILE), sources.portal_standard(sources.LINK_TABLE))
@@ -189,7 +199,7 @@ def margin(record):
     empty many schools and correct few.
     """
     large = record["type"] == "apt" and (record["units"] or 300) >= 300
-    return 25 if record["point"] == "shop" and large else 0
+    return 25 if record["point"] in ("shop", "facility") and large else 0
 
 
 def check_places(records, name, find):
