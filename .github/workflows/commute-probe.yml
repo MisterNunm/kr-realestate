@@ -1,26 +1,19 @@
 name: Check commute sources
 on:
   push:
-    paths: [".github/workflows/commute-probe.yml"]
+    paths: [".github/workflows/commute-probe.yml", "pipeline/commute/**"]
 permissions:
   contents: read
 jobs:
-  timetable:
+  rail:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - run: |
-          python3 -m venv v && v/bin/pip install -q openpyxl
-          curl -sSL -m 300 -o t.xlsx -w "%{http_code} %{size_download} %{content_type}\n" "https://data.kric.go.kr/rips/dataset/download.file?type=filedata&id=900&operation=1"
-          cat > p.py <<'P'
-          import collections, openpyxl
-          rows = list(openpyxl.load_workbook("t.xlsx", read_only=True).worksheets[0].iter_rows(values_only=True, max_col=13))[1:]
-          by = collections.defaultdict(list)
-          for r in rows: by[str(r[2])].append(r)
-          for line, group in by.items():
-              if any(w in line for w in ("부산", "대구", "대전", "광주", "동해", "도시철도 1호선", "도시철도 2호선", "도시철도 3호선", "도시철도 4호선", "도시철도 5", "도시철도 6", "도시철도 8", "도시철도 9")) and "인천" not in line: continue
-              print("LINE", line, len(group), collections.Counter(str(r[6]) for r in group).most_common(6))
-              for r in (group[0], group[len(group) // 2], group[-1]):
-                  print("   ", [str(v)[:420] for v in r])
-          P
-          v/bin/python -I p.py | cut -c1-1500
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -q -r pipeline/commute/requirements.txt
+      - run: python -m pytest -q tests/test_commute.py
+      - run: python -m pipeline.commute.build_rail raw rail.json
+      - uses: actions/upload-artifact@v4
+        with: {name: rail, path: rail.json}
