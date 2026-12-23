@@ -94,16 +94,23 @@ def collect(rows):
     return out
 
 
+def owners_of(records):
+    """The 단지 that bear each name, by 시군구 group and 법정동."""
+    owners = {}
+    for record in records:
+        if record.get("bjd"):
+            for name in {norm(n) for n in record["names"]}:
+                owners.setdefault((group(record["region"]), record["bjd"][5:], name), set()).add(id(record))
+    return owners
+
+
 def apply_names(known, records):
     """Give 단지 without a point the places of a 놀이시설 that bears exactly their name.
 
     The 법정동 and the whole name must agree, and no other 단지 of that 법정동 may have the
     name. Anything else stays empty.
     """
-    owners = {}
-    for record in records:
-        for name in {norm(n) for n in record["names"]}:
-            owners.setdefault((group(record["region"]), record["bjd"][5:], name), set()).add(id(record))
+    owners = owners_of(records)
     found = {}
     for record in records:
         if record["type"] != "apt" or record["lat"] or not record.get("bjd"):
@@ -121,10 +128,7 @@ def apply_names(known, records):
 
 def name_check(known, records):
     """Metres between the point of a name and the point a 단지 already has, to judge the matching."""
-    owners = {}
-    for record in records:
-        for name in {norm(n) for n in record["names"]}:
-            owners.setdefault((group(record["region"]), record["bjd"][5:], name), set()).add(id(record))
+    owners = owners_of(records)
     gaps = []
     for record in records:
         if record["type"] != "apt" or not record["lat"] or not record.get("bjd"):
