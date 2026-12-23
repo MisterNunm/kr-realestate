@@ -5,33 +5,33 @@ on:
 permissions:
   contents: read
 jobs:
-  speeds:
+  timetable:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
       - run: |
-          cat > probe.py <<'P'
-          import io, zipfile
-          from buildings.sources import portal_file, decode
-          name, raw = portal_file("15069020")
-          print(name, len(raw), raw[:4])
-          parts = [("file", raw)]
-          if raw[:2] == b"PK":
-              z = zipfile.ZipFile(io.BytesIO(raw))
-              parts = [(i.filename, z.read(i)) for i in z.infolist()]
-          for part, data in parts:
-              lines = decode(data).splitlines()
-              print(part, len(data), len(lines))
-              print("\n".join(lines[:6]))
+          pip install -q openpyxl
+          curl -sSL -m 60 "https://data.kric.go.kr/rips/M_01_01/detail.do?id=900" | sed 's/<[^>]*>/ /g' | grep -v '^\s*$' | sed -n '/제공기관/,$p' | head -60
+          curl -sSL -m 300 -o t.xlsx -w "%{http_code} %{size_download} %{content_type}\n" "https://data.kric.go.kr/rips/dataset/download.file?type=filedata&id=900&operation=1"
+          cat > p.py <<'P'
+          import collections, openpyxl
+          book = openpyxl.load_workbook("t.xlsx", read_only=True)
+          for sheet in book:
+              rows = list(sheet.iter_rows(values_only=True))
+              print("SHEET", sheet.title, len(rows))
+              for r in rows[:4]: print(r)
+              head = [str(h) for h in rows[0]]
+              body = rows[1:]
+              for i, h in enumerate(head):
+                  c = collections.Counter(str(r[i])[:60] for r in body)
+                  print("COL", i, h, len(c), c.most_common(45 if len(c) < 200 else 3))
           P
-          python3 probe.py
-  pages:
+          python3 -I p.py | cut -c1-3500
+  its:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - run: |
-          for u in https://www.its.go.kr/nodelink/nodelinkRef "https://data.kric.go.kr/rips/M_01_01/detail.do?id=900"; do
-            curl -sSL -m 60 -A "Mozilla/5.0" -o page.html -w "%{http_code} %{size_download} %{url_effective}\n" "$u" || continue
-            grep -niE "download|fileDown|\.zip|atch|다운로드|이용허락|저작권|공공누리" page.html | cut -c1-260 | head -50
+          for u in https://www.its.go.kr/ http://nodelink.its.go.kr/ https://www.its.go.kr/nodelink/nodelinkRef; do
+            curl -sS -m 40 -o page.html -w "%{http_code} %{size_download} $u\n" "$u" || true
           done
