@@ -6,9 +6,11 @@ count=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | sel
 if [ "$count" != 0 ]; then
   gh release download raw-data --dir raw --pattern "*.jsonl.gz"
   gh release download raw-data --dir raw --pattern "commute-*.json.gz" || echo "::notice::No commute data yet"
+  gh release download raw-data --dir raw --pattern "rates.json" || echo "::notice::No newer average rates yet"
 fi
 python3 -m collector build
 [ -f site/data/meta.json ] || exit 0
+if [ -f raw/rates.json ]; then cp raw/rates.json site/data/rates.json; fi
 echo "Adding coordinates, 주차 and 배정 초등학교"
 python3 -m buildings enrich
 if [ -f raw/commute-rail.json.gz ] && [ -f raw/commute-roads.json.gz ]; then

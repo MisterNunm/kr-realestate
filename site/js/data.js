@@ -35,6 +35,9 @@ export const exactOnly = (c) => (c.approx ? { ...c, lat: null, lng: null, school
 export const loadComplexes = async (type, code) =>
   (await get(`complexes/${type === 'apt' ? '' : `${type}/`}${code}.json`)).complexes.map(exactOnly);
 
+/** Newer average rates, or null while none have been collected. */
+export const loadRates = () => get('rates.json').catch(() => null);
+
 /** Outlines of the areas in groups.js. Part of the page, not of the collected data. */
 export async function loadAreas() {
   const res = await fetch('map/areas.json', { cache: 'no-cache' });

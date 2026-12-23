@@ -1,11 +1,12 @@
 import { $, foldFilters, h } from './dom.js';
-import { loadAreas, loadComplexes, loadIndex, loadRail, loadSummary, MissingFile } from './data.js';
+import { loadAreas, loadComplexes, loadIndex, loadRail, loadRates, loadSummary, MissingFile } from './data.js';
 import { AREAS, DEFAULTS, findStation, fromHash, hasTransit, KEY_STATIONS, search, toHash, tripTime } from './filter.js';
 import { areaShort, count, households, money, nameOf, perUnit, supplyName, TYPE_NAMES } from './format.js';
 import { createMap } from './map.js';
 import { openDetail, setupDetail } from './detail.js';
 import { createTargets } from './targets.js';
 import { createBudget, SHARED } from './budget.js';
+import { useAverages } from './loan.js';
 import { regionsFor } from './groups.js';
 
 const PAGE = 60;
@@ -326,6 +327,7 @@ async function start() {
   options(field.area, Object.entries(AREAS).map(([k, v]) => [k, v[2]]), '전체', state.area);
   form.hidden = $('tabs').hidden = false;
   targets = createTargets({ load: loadSido, getRail: async () => { await readyRail(); return rail; }, onOpen: show, onChange: saveHash });
+  loadRates().then((x) => { if (x) { useAverages(x); if (view === 'budget') budget.refresh(); } });
   budget = createBudget({ load: loadAll, getAreas: loadAreas, getRail: async () => { await readyRail(); return rail; }, onOpen: show, onChange: saveHash });
   const p = new URLSearchParams(location.hash.slice(1));
   const tab = { targets, budget }[p.get('view')];
