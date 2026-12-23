@@ -5,7 +5,9 @@ import csv
 import gzip
 import io
 import json
+import math
 import os
+import re
 import zipfile
 
 from .match import split_address
@@ -17,6 +19,7 @@ class Places:
 
     def __init__(self):
         self.points = {}
+        self.roads = None  # {(시군구, road name): {main number: [(side number, (lat, lng))]}}
 
     @classmethod
     def load(cls, path, name):
@@ -57,20 +60,71 @@ class Places:
                 return round(lat / count, 7), round(lng / count, 7)
         return None
 
+    def estimate(self, record):
+        """A point worked out from the known buildings on the same road, or None.
+
+        Building numbers in Korea follow the distance: 2 numbers are 20 m, odd ones on
+        the left and even ones on the right. So a number between two known ones lies
+        between their points.
+        """
+        if self.roads is None:
+            self.roads = collections.defaultdict(lambda: collections.defaultdict(list))
+            for (area, kind, address), (lat, lng, count) in self.points.items():
+                street = kind == "road" and road_number(address)
+                if street:
+                    self.roads[area, street[0]][street[1]].append((street[2], (lat / count, lng / count)))
+        street = road_number(record["road"])
+        known = street and self.roads.get((group(record["region"]), street[0]))
+        if not known:
+            return None
+        _, main, side = street
+        if any(s != side for s, _ in known.get(main, [])):
+            point = min((abs(s - side), p) for s, p in known[main] if s != side)[1]
+        else:
+            others = [n for n in known if n != main]
+            opposite = [n for n in others if (n - main) % 2]
+            same = [n for n in others if not (n - main) % 2]
+            low = max((n for n in same if n < main), default=max((n for n in opposite if n < main), default=None))
+            high = min((n for n in same if n > main), default=min((n for n in opposite if n > main), default=None))
+            point = None
+            if low and high and high - low <= 40:
+                a, b = min(known[low])[1], min(known[high])[1]
+                if metres(a, b) <= (high - low) * 16 + 40:  # else the road bends or the points are wrong
+                    share = (main - low) / (high - low)
+                    point = [x + (y - x) * share for x, y in zip(a, b)]
+            if not point:
+                near = [n for n in others if abs(n - main) <= 2]
+                if not near:
+                    return None
+                point = min(known[min(near, key=lambda n: abs(n - main))])[1]
+        return round(point[0], 7), round(point[1], 7)
+
     def keep(self, records):
         """Forget every road address that none of the records has."""
         wanted = {(group(r["region"]), "road", r["road"]) for r in records if r["road"]}
         self.points = {key: point for key, point in self.points.items() if key in wanted}
 
-    def apply(self, records, only=("apt",)):
+    def apply(self, records, only=("apt",), estimate=False):
         found = collections.Counter()
         for record in records:
             if not record["lat"] and record["type"] in only:
-                point = self.find(record)
+                point = self.estimate(record) if estimate else self.find(record)
                 if point:
                     record["lat"], record["lng"] = point
+                    if estimate:
+                        record["approx"] = True
                     found[record["region"][:2]] += 1
         return dict(found)
+
+
+def road_number(address):
+    """'가상로 5-1' -> ('가상로', 5, 1)"""
+    found = re.fullmatch(r"(\S+) (\d+)(?:-(\d+))?", address or "")
+    return found and (found[1], int(found[2]), int(found[3] or 0))
+
+
+def metres(a, b):
+    return math.hypot((a[0] - b[0]) * 111_000, (a[1] - b[1]) * 88_000)
 
 
 def in_area(lat, lng):

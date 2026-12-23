@@ -3,14 +3,13 @@
 import argparse
 import collections
 import datetime
-import math
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 from collector.regions import SIDO
 
-from . import api, deals, enrich, juso, match, regions
+from . import api, deals, enrich, match, regions
 
 USED = ("apt", "offi")  # 연립 and 다세대 are not on the page
 ADDRESS_POINTS = os.path.join(os.path.dirname(__file__), "address-points.jsonl.gz")
@@ -84,28 +83,7 @@ def apply_caches(records, folder):
     print("supply known for", sum(bool(r.get("supply")) for r in records), "단지")
 
 
-def place_of(record):
-    return regions.group(record["region"]), record["dong"], record["jibun"]
-
-
-def look_up_points(records, addresses, folder, limit):
-    """Ask juso.go.kr for the entrance of every 단지 with a deal, those without a point first."""
-    path, key = f"{folder}/juso.jsonl.gz", os.environ.get("JUSO_COORD_KEY", "").strip()
-    print("JUSO_COORD_KEY:", "set" if key else "missing, so points come from the shops")
-    if not (key and limit):
-        if limit:  # a refused key still shows that the service can be reached from here
-            try:
-                juso.point("none", next(iter(addresses.values()), "0 0 0 0 0"))
-            except api.ApiError as error:
-                print("answer without a key:", error)
-        return api.read_cache(path)
-    apart = sorted((r for r in records if r["type"] == "apt" and place_of(r) in addresses),
-                   key=lambda r: r["lat"] is not None)
-    return api.fill(path, [addresses[place_of(r)] for r in apart], lambda address: juso.point(key, address),
-                    limit, time.monotonic() + 900, workers=4)
-
-
-def collect(path, limit, minutes, points=0):
+def collect(path, limit, minutes):
     key = os.environ.get("DATA_GO_KR_KEY", "").strip()
     print("DATA_GO_KR_KEY:", "set" if key else "missing, so only the public files are used")
     client, folder = api.Client(key), os.path.dirname(path) or "."
@@ -128,8 +106,7 @@ def collect(path, limit, minutes, points=0):
     print(f"서울시 공동주택 아파트 정보: {len(seoul)} rows, matched by",
           dict(match.add_seoul(seoul_records, seoul)))
     records += seoul_records[before:]
-    apartments, dongs = deals.apartments(folder, datetime.date.today().year)
-    addresses = deals.addresses(apartments, dongs)
+    apartments = deals.read(folder, "apt", "apt-trade-*", f"apt-rent-*-{datetime.date.today().year}")
     found = deals.new_apartments(apartments, records), deals.offi(folder, records)
     print(f"only in the deals: {len(found[0])} 아파트 단지, {len(found[1])} 오피스텔 lots")
     records += found[0] + found[1]
@@ -149,9 +126,6 @@ def collect(path, limit, minutes, points=0):
     spots = places.Places.load(ADDRESS_POINTS, "위치정보요약DB")
     if spots:
         print("located by the address file:", spots.apply(records, USED))
-    answers = look_up_points(records, addresses, folder, points)
-    check_places(records, "juso", lambda r: juso.locate(answers.get(addresses.get(place_of(r)))))
-    print("located by juso:", juso.apply(records, addresses, answers, place_of))
     info = sources.portal_info(sources.SHOPS)
     shops = places.Places.load(f"{folder}/shop-points.jsonl.gz", info[0])
     if not shops:  # a new file four times a year, and a slow download
@@ -161,12 +135,14 @@ def collect(path, limit, minutes, points=0):
         print(f"{info[0]}: {used} shops used")
     print("shop points:", len(shops.points))
     check_places(records, "shop", shops.find)
+    check_places(records, "estimated", shops.estimate)
     print("located by shops:", shops.apply(records, USED))
+    print("estimated from the neighbours on the road:", shops.apply(records, USED, estimate=True))
 
     zones = schools.Zones(file(sources.ZONE_FILE), sources.portal_standard(sources.LINK_TABLE))
     for record in records:
         if record["lat"]:
-            record["school"] = zones.at(record["lat"], record["lng"])
+            record["school"] = zones.at(record["lat"], record["lng"], 60 if record.get("approx") else 0)
     apply_caches(records, folder)
     if key and limit:
         look_up(client, records, folder, limit, minutes - (time.monotonic() - start) / 60)
@@ -189,14 +165,15 @@ def locate(path, files):
 
 def check_places(records, name, find):
     """Where a record has a point already, how far off is the one from another source?"""
+    from . import places
     far = []
     for record in records:
         point = record["lat"] and find(record)
         if point:
-            far.append(math.hypot((point[0] - record["lat"]) * 111_000, (point[1] - record["lng"]) * 88_000))
+            far.append(places.metres(point, (record["lat"], record["lng"])))
     if far:
         far.sort()
-        print(f"{name} points against earlier ones: {len(far)} 단지, half within {far[len(far) // 2]:.0f} m,",
+        print(f"{name} points against the Seoul list: {len(far)} 단지, half within {far[len(far) // 2]:.0f} m,",
               f"90% within {far[len(far) * 9 // 10]:.0f} m, {sum(d > 500 for d in far)} over 500 m")
 
 
@@ -208,14 +185,13 @@ def main():
     parser.add_argument("--data", default="site/data")
     parser.add_argument("--limit", type=int, default=4500, help="most lookups per API and run")
     parser.add_argument("--minutes", type=float, default=240, help="stop the lookups after this long")
-    parser.add_argument("--points", type=int, default=0, help="most address lookups at juso.go.kr")
     args = parser.parse_args()
     if args.command == "check":
         from . import sources
         if not (sources.reachable() and api.Client("").reachable()):
             raise SystemExit("This machine cannot reach the Korean sites.")
     elif args.command == "collect":
-        collect(args.file, args.limit, args.minutes, args.points)
+        collect(args.file, args.limit, args.minutes)
     elif args.command == "locate":
         locate(args.file, args.files)
     elif args.command == "enrich" and not os.path.exists(args.file) and os.path.exists(OLD_FILE):

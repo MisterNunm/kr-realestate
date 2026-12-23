@@ -30,8 +30,16 @@ class Zones:
         self.project = pyproj.Transformer.from_crs(
             4326, pyproj.CRS.from_wkt(parts["prj"].decode()), always_xy=True).transform
 
-    def at(self, lat, lng):
-        """Return the school entry, or None when no zone or no linked school is known."""
+    def at(self, lat, lng, margin=0):
+        """Return the school entry, or None when no zone or no linked school is known.
+
+        With a margin in metres, also None if the zone could change within that distance.
+        """
+        if margin:
+            up, side = margin / 111_000, margin / 88_000
+            around = [self.at(lat + dy, lng + dx) for dy, dx in ((up, 0), (-up, 0), (0, side), (0, -side))]
+            here = self.at(lat, lng)
+            return here if all(found == here for found in around) else None
         hits = self.tree.query(Point(self.project(lng, lat)), predicate="within")
         records = [self.records[i] for i in sorted(hits)]
         names = [n for r in records for n in self.schools.get(r["HAKGUDO_ID"], ())]

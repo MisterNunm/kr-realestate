@@ -10,7 +10,7 @@
 | 단지 list, 지번, 도로명주소, 세대수, 사용승인일 | [한국부동산원 단지 식별정보](https://www.data.go.kr/data/15106861/fileData.do) | No |
 | 주차, coordinates (서울) | [서울시 공동주택 아파트 정보](https://data.seoul.go.kr/dataList/OA-15818/S/1/datasetView.do) | No |
 | Coordinates of other 단지 | [소상공인시장진흥공단 상가(상권)정보](https://www.data.go.kr/data/15083033/fileData.do): the point of a shop on the same lot or road address | No |
-| Better coordinates of 단지 with a deal | [주소별 좌표정보 API](https://www.data.go.kr/data/15056663/openapi.do): the entrance of the road address in the deal | `JUSO_COORD_KEY` |
+| Coordinates of the rest | Worked out from the known buildings on the same road, see below | No |
 | 통학구역 | [초등학교통학구역](https://www.data.go.kr/data/15159265/fileData.do) and [학교학구도연계정보](https://www.data.go.kr/data/15021158/standard.do) | No |
 | 주차 with 지상/지하 | K-apt [단지 목록](https://www.data.go.kr/data/15057332/openapi.do) and [기본 정보](https://www.data.go.kr/data/15058453/openapi.do) APIs | `DATA_GO_KR_KEY` |
 | 주차 of other 아파트, 공급면적 | [건축물대장 API](https://www.data.go.kr/data/15134735/openapi.do) | `DATA_GO_KR_KEY` |
@@ -21,21 +21,18 @@ K-apt's own Excel file is not used, because the site refuses automated downloads
 
 "Collect 단지 정보" runs every day at 00:23 in Korea. The `files` job publishes the public files and all answers so far within minutes. The `lookups` job then asks the APIs for what is still missing, and publishes again. Answers are cached in the `raw-data` release, so each run continues where the last one stopped. A run ends at the daily API limit or after about five hours. 서울 comes first, then the biggest 단지.
 
-## Adding the address coordinates file
+## Estimated coordinates
 
-The 도로명주소 [위치정보요약DB](https://www.data.go.kr/data/15050410/fileData.do) would locate nearly every 단지. It is only needed if the 좌표정보 API is not enough.
+Building numbers in Korea follow the distance along the road: two numbers are 20 m. A 단지 without a known point is placed between the known buildings on both sides of it on its road, or at a neighbour at most two numbers away. It is left empty if there is no such neighbour. The complex then has `approx: true`.
 
-The file is given out after an application on juso.go.kr, so do not add it to this public repo or its releases. Only the coordinates of our 단지 are published.
+Tested by hiding 40,000 known addresses: the median error was 7 to 33 m depending on the case, and 90% were within 25 to 118 m. Roads with few shops may do worse. A school is given to an estimated point only if the 통학구역 is the same 60 m around it.
 
-1. Get the full file (전체분) for 서울, 경기 and 인천, zip or txt. The monthly changes (변동분) are not needed.
-2. On a private machine, with `buildings.jsonl.gz` from the raw-data release in `raw/`, run `python -m buildings locate FILE...`. It needs `buildings/requirements.txt`.
-3. Commit the small `buildings/address-points.jsonl.gz` it writes. The next run uses it.
-
-The reader follows the layout PDF of 2024-03-31 and is not yet tested with a real file. If the layout differs, it stops with a message that names the file.
+The 도로명주소 coordinate file and API would be exact, but they are only for businesses. If the file ever becomes available, `python -m buildings locate FILE...` keeps only the coordinates of our 단지 in `buildings/address-points.jsonl.gz`. Commit that file, never the source file.
 
 ## Fields added to a complex
 
 - `parking`: `{"total", "above", "below", "units", "source"}`. `above`, `below` and `units` can be null.
+- `approx`: `true` if the coordinate is estimated, else absent.
 - `school`: `{"names", "basis"}`. More than one name means a 공동통학구역. The zone is found from the 단지's coordinate, so confirm the school with the 교육지원청 before relying on it.
 - `lat`, `lng`: WGS84.
 - `supply`: 공급면적 in ㎡ in the order of `areas`, null where unknown, absent when none is known. It is our own sum: 전용면적 plus the shared parts named 계단, 복도, 승강기, 벽체 and similar. 주차장, 기계실, 관리사무소 and similar rooms are left out. It is dropped when 전용률 falls outside 60-88%.
