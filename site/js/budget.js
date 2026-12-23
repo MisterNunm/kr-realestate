@@ -3,12 +3,18 @@ import { $, foldFilters, h, s } from './dom.js';
 import { findStation, tripTime } from './filter.js';
 import { areaShort, count, distance, households, money, nameOf, NONE, perUnit, schoolName } from './format.js';
 import { groupOf } from './groups.js';
-import { AVERAGE, averageRate, check, isRegulated, maxPrice, monthly, RATE_TYPES, RULES, stressRate } from './loan.js';
+import { COSTS } from './costs.js';
+import { DIDIMDOL, didimdol, didimLoan } from './didimdol.js';
+import { AVERAGE, averageRate, bankLoan, budget, dsrLimit, isRegulated, maxPrice, monthly, placeOf, RATE_TYPES, reachOf, RULES, stressRate, typical } from './loan.js';
 import { TARGET_DEFAULTS, targets } from './targets.js';
 
 const PAGE = 50;
 const SAVED = 'kr-budget';
-const MONEY = { buyer: 'none', cash: '', costs: '', income: '', debts: '', type: 'variable', rate: '', years: '30', price: '' };
+const MONEY = {
+  buyer: 'none', home: 'family', kids: '0', newlywed: '', birth: '', cash: '', costs: '', assets: '', income: '', single: '', debts: '', interest: '',
+  type: 'variable', rate: '', years: '30', price: '',
+};
+const SIZE = 84; // ㎡, while no 단지 is chosen. The taxes only change above 85㎡.
 /** The filters this tab shares with the 가격별 검색 tab. */
 export const SHARED = ['area', 'units', 'parking', 'built', 'station', 'deals', 'dest', 'mins'];
 const EXTRA = ['built', 'station', 'deals', 'dest', 'mins'];
@@ -26,22 +32,29 @@ const VIEWS = {
 
 const won = (manwon) => money(manwon >= 10000 ? Math.floor(manwon / 100) * 100 : Math.floor(manwon));
 
-/** The numbers of the form, or null while cash or income is missing. */
+/** The numbers of the form, or null while cash or income is missing. Null inside means not answered. */
 export function readMoney(m) {
   if (m.cash === '' || m.income === '') return null;
   const n = (x) => Math.max(0, +x || 0);
+  const some = (x, times = 1) => (x === '' ? null : n(x) * times);
   return {
-    buyer: m.buyer, type: m.type, years: +m.years, income: n(m.income), debts: n(m.debts),
-    cash: Math.max(0, (n(m.cash) - n(m.costs)) * 10000), rate: m.rate === '' ? averageRate(m.type) : n(m.rate),
+    buyer: m.buyer, home: m.home, kids: +m.kids, newlywed: !!m.newlywed, birth: !!m.birth, type: m.type, years: +m.years,
+    cash: n(m.cash) * 10000, moving: n(m.costs) * 10000, assets: some(m.assets, 10000), income: n(m.income), single: some(m.single),
+    // Without the interest of the other loans, their whole payment counts, which can only lower the result.
+    debts: n(m.debts), interest: some(m.interest) ?? n(m.debts), rate: m.rate === '' ? averageRate(m.type) : n(m.rate),
   };
 }
 
-/** Rows that sold for no more than the buyer can pay there. The limit depends on whether the 시군구 is a 규제지역. */
-export function withinReach(rows, regions, p) {
+/** Rows that sold for no more than the buyer can pay for them, by a bank loan or 디딤돌, with taxes and fees. */
+export function withinReach(rows, regions, complexes, p) {
   if (!p) return rows;
-  const top = [false, true].map((regulated) => maxPrice(p, regulated).price);
-  const limit = new Map(regions.map((r) => [r.code, top[+isRegulated(r)]]));
-  return rows.filter((row) => row.trade_med12 != null && row.trade_med12 <= limit.get(row.region));
+  const reach = reachOf(p);
+  const places = new Map(regions.map((r) => [r.code, r]));
+  return rows.filter((row) => {
+    if (row.trade_med12 == null) return false;
+    const m2 = complexes.get(row.region)?.[row.b]?.areas[row.a];
+    return m2 != null && row.trade_med12 <= reach(places.get(row.region), m2).top;
+  });
 }
 
 /** Wires the tab. `load()` gives {rows, complexes, regions} of all 수도권, `getAreas()` the outlines of the map. */
@@ -50,10 +63,15 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
   const filters = $('b-filters');
   let m = { ...MONEY };
   let f = { ...TARGET_DEFAULTS };
+  let side = true, target = null;
   let picked = '', view = 'near', limit = PAGE, run = 0, timer;
   let data, areas, rail = null, hits = [], groups = new Map(), unknown = 0;
 
-  try { Object.assign(m, JSON.parse(localStorage.getItem(SAVED) ?? '{}')); } catch { /* a blocked storage only means nothing is remembered */ }
+  try {
+    const { target: t = null, ...saved } = JSON.parse(localStorage.getItem(SAVED) ?? '{}');
+    Object.assign(m, saved);
+    target = t;
+  } catch { /* a blocked storage only means nothing is remembered */ }
   if (!RULES.buyers[m.buyer]) m.buyer = MONEY.buyer;
   if (!RATE_TYPES[m.type]) m.type = MONEY.type;
 
@@ -67,13 +85,18 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
   }
   $('b-order').append(...[...$('t-order').options].map((o) => o.cloneNode(true)));
   $('b-view').append(...Object.entries(VIEWS).map(([k, [name]]) => h('button', { type: 'button', 'data-view': k, onclick: () => { view = k; drawMap(); } }, name)));
-  $('b-rate').replaceChildren(`${AVERAGE.month} 은행 신규 주택담보대출 평균: 전체 ${AVERAGE.all.toFixed(2)}%, 고정형 ${AVERAGE.fixed.toFixed(2)}%, 변동형 ${AVERAGE.variable.toFixed(2)}%. `,
-    h('a', { href: AVERAGE.source, target: '_blank', rel: 'noopener' }, `한국은행 ${AVERAGE.published} 발표 (헤럴드경제)`));
-  $('b-sources').append(...RULES.sources.map(([name, href]) => h('li', {}, h('a', { href, target: '_blank', rel: 'noopener' }, name))));
+  $('b-sources').append(...[...RULES.sources, ...DIDIMDOL.sources, ...COSTS.sources].map(([name, href]) => h('li', {}, h('a', { href, target: '_blank', rel: 'noopener' }, name))));
   const labelExtra = foldFilters(filters, $('b-extra'), () => EXTRA.filter((k) => f[k]).length);
 
   function sync() {
-    for (const k of Object.keys(MONEY)) form.elements[k].value = m[k];
+    for (const k of Object.keys(MONEY)) {
+      const el = form.elements[k];
+      if (el.type === 'checkbox') el.checked = !!m[k]; else el.value = m[k];
+    }
+    $('b-target').textContent = target ? `목표 단지: ${target.name} ${areaShort(target.m2)}. 집값은 12개월 중앙값입니다.` : '';
+    $('b-target').hidden = !target;
+    $('b-rate').replaceChildren(`${AVERAGE.month} 은행 신규 주택담보대출 평균: 전체 ${AVERAGE.all.toFixed(2)}%, 고정형 ${AVERAGE.fixed.toFixed(2)}%, 변동형 ${AVERAGE.variable.toFixed(2)}%. `,
+    h('a', { href: AVERAGE.source, target: '_blank', rel: 'noopener' }, AVERAGE.published ? `한국은행 ${AVERAGE.published} 발표 (헤럴드경제)` : '한국은행 경제통계시스템'));
     form.elements.rate.placeholder = `평균 ${averageRate(m.type).toFixed(2)}`;
     for (const k of SHARED) filters.elements[k].value = f[k];
     $('b-order').value = f.order;
@@ -81,6 +104,9 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
   }
 
   // ---- 대출 계산
+  const pay = (loan, rate, years) => `${count(Math.round(monthly(loan, rate, years)))}만원`;
+  const LIMITS = { cap: '집값별 한도', dsr: 'DSR', ltv: 'LTV', dti: 'DTI' };
+
   function drawLoan() {
     const p = readMoney(m);
     const buyer = RULES.buyers[m.buyer];
@@ -89,27 +115,158 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
     $('b-result').hidden = !p;
     $('b-empty').hidden = !!p;
     if (!p) return;
-    const asked = m.price !== '' && +m.price > 0 ? +m.price * 10000 : null;
-    const sides = [true, false].map((regulated) => {
-      const top = maxPrice(p, regulated);
-      return { regulated, top, x: check(p, regulated, asked ?? top.price) };
-    });
-    const row = (name, get, cls) => h('tr', { class: cls }, h('th', { scope: 'row' }, name), sides.map((side) => h('td', {}, get(side))));
-    const deciding = (side, key) => (side.x.by === key ? h('span', { class: 'deciding' }, '가장 낮음') : null);
-    const pay = (x) => Math.min(x.need, x.loan);
+    const asked = +m.price > 0 ? Math.round(+m.price * 10000) : null;
+    if (target) side = target.regulated;
+    const d = didimdol(p);
+    const m2 = target?.m2 ?? SIZE;
+    const place = target ? { regulated: target.regulated, deduct: target.deduct } : typical(side);
+
+    // Both kinds of place, so the difference is visible at once.
+    const top = (regulated) => {
+      const at = typical(regulated);
+      const bank = maxPrice(p, at, SIZE, (x) => bankLoan(p, at, x).loan);
+      const fund = d.ok ? Math.min(d.home.price, maxPrice(p, at, SIZE, (x) => didimLoan(p, d, at, x).loan)) : null;
+      return { bank, fund };
+    };
+    const tops = [top(true), top(false)];
+    const row = (name, get, cls) => h('tr', { class: cls }, h('th', { scope: 'row' }, name), tops.map((t) => h('td', {}, get(t))));
     $('b-table').replaceChildren(
       h('thead', {}, h('tr', {}, h('td'), h('th', { scope: 'col' }, '규제지역', h('span', { class: 'sub' }, '서울 전체, 경기 15곳')), h('th', { scope: 'col' }, '그 외 수도권', h('span', { class: 'sub' }, '인천, 나머지 경기')))),
-      h('tbody', {},
-        row('살 수 있는 최고 집값', (side) => [h('b', {}, won(side.top.price)), side.top.edge && h('span', { class: 'sub' }, '이 값을 넘으면 대출 기준이 더 낮아집니다')], 'best'),
-        asked && row(`집값 ${money(asked)}`, ({ x }) => (x.ok ? h('b', { class: 'yes' }, '가능') : [h('b', { class: 'no' }, '부족'), h('span', { class: 'sub' }, `${won(Math.ceil(x.need - x.loan))} 모자람`)])),
-        row('필요한 대출', ({ x }) => won(x.need)),
-        row('매달 상환', ({ x }) => [`${count(Math.round(monthly(pay(x), p.rate, p.years)))}만원`, x.ok ? null : h('span', { class: 'sub' }, '가능한 대출까지만 계산')]),
-        row('총이자', ({ x }) => won(monthly(pay(x), p.rate, p.years) * p.years * 12 - pay(x))),
-        h('tr', { class: 'part' }, h('th', { scope: 'row', colspan: 3 }, `집값 ${asked ? money(asked) : '최고'}일 때 대출 한도`)),
-        row('LTV', (side) => [won(side.x.byLtv), h('span', { class: 'sub' }, `집값의 ${side.x.ltv}%`), deciding(side, 'ltv')]),
-        row('집값별 한도', (side) => [won(side.x.cap), deciding(side, 'cap')]),
-        row('DSR', (side) => [won(side.x.dsr), h('span', { class: 'sub' }, `소득의 ${RULES.dsr}%, 금리 ${(p.rate + stressRate(p.type, p.years)).toFixed(2)}%로 계산`), deciding(side, 'dsr')]),
-      ));
+      h('tbody', {}, row('은행 대출로', (t) => h('b', {}, won(t.bank)), 'best'),
+        row('디딤돌로', (t) => (t.fund == null ? h('span', { class: 'none' }, '조건에 안 맞음') : h('b', {}, won(t.fund))), 'best')));
+
+    $('b-side').hidden = !!target;
+    for (const b of $('b-side').children) b.setAttribute('aria-pressed', String((b.dataset.side === 'yes') === side));
+
+    const best = maxPrice(p, place, m2, (x) => bankLoan(p, place, x).loan);
+    const price = asked ?? best;
+    const bank = bankLoan(p, place, price);
+    const b = budget(p, place, price, m2, bank.loan);
+    $('b-verdict').replaceChildren(...verdict(p, b, asked, best));
+    $('b-rules').replaceChildren(...rules(p, bank));
+    $('b-dsr').replaceChildren(...working(p, bank, b));
+    $('b-didim').replaceChildren(...fund(p, d, place, asked, m2));
+  }
+
+  /** Whether the price is within reach, a bar of where the money comes from, and the sums. */
+  function verdict(p, b, asked, best) {
+    const used = b.ok ? b.need : b.loan;
+    const cash = Math.min(p.cash, b.total);
+    const part = (cls, x) => x > 0 && h('i', { class: cls, style: `width:${(x / b.total) * 100}%` });
+    const line = (name, x, cls) => h('tr', { class: cls }, h('th', { scope: 'row' }, name), h('td', {}, x));
+    const c = b.costs;
+    return [
+      h('h3', {}, !asked ? `최고 집값 ${won(b.price)}` : b.ok ? `목표 집값 ${money(b.price)}, 살 수 있습니다` : `목표 집값까지 ${won(Math.ceil(b.short))} 모자랍니다`),
+      asked && !b.ok && h('p', {}, `은행 대출로 살 수 있는 최고 집값은 ${won(best)}입니다. 이 집을 사려면 현금이 ${won(Math.ceil(p.cash + b.short))} 있어야 합니다.`),
+      b.total > 0 && h('div', { class: 'funds', role: 'img', 'aria-label': `현금 ${won(cash)}, 대출 ${won(used)}, 부족 ${won(b.short)}` }, part('cash', cash), part('loan', used), part('short', b.short)),
+      h('ul', { class: 'b-legend' }, h('li', {}, h('i', { class: 'cash' }), `현금 ${won(cash)}`), h('li', {}, h('i', { class: 'loan' }), `대출 ${won(used)}`), b.short > 0 && h('li', {}, h('i', { class: 'short' }), `부족 ${won(Math.ceil(b.short))}`)),
+      h('table', { class: 'sums' }, h('tbody', {},
+        line('집값', won(b.price)),
+        line(['취득세', h('span', { class: 'sub' }, `${+c.rate.toFixed(2)}%${c.relief ? `, 감면 ${won(c.relief)} 뺌` : ''}. 지방교육세${c.rural ? '와 농어촌특별세' : ''} 포함`)], won(c.tax + c.education + c.rural)),
+        line(['중개보수', h('span', { class: 'sub' }, `최고 ${c.percent}%, 부가세 포함`)], won(c.fee)),
+        p.moving > 0 && line('이사비 등', won(p.moving)),
+        line('모두 더하면', won(b.total), 'sum'),
+        line(['매달 상환', h('span', { class: 'sub' }, `대출 ${won(used)}, 연 ${p.rate.toFixed(2)}%, ${p.years}년`)], pay(used, p.rate, p.years)),
+        line('총이자', won(monthly(used, p.rate, p.years) * p.years * 12 - used)))),
+    ].filter(Boolean);
+  }
+
+  /** Which of the limits decides, how much it takes off, and all of them side by side. */
+  function rules(p, bank) {
+    const { limits, by, loan } = bank;
+    const income = Math.min(limits.dsr, limits.dti);
+    const why = by === 'cap' || by === 'ltv'
+      ? [h('b', {}, `${LIMITS[by]} 때문에 대출이 ${won(income - loan)} 줄었습니다.`), ` 소득만 보면 ${won(income)}까지 되지만 규제로 ${won(loan)}까지만 나옵니다.`]
+      : [h('b', {}, `소득이 대출을 정합니다 (${LIMITS[by]}).`), ` 집값과 지역 기준으로는 ${won(Math.min(limits.cap, limits.ltv))}까지 되지만 소득으로는 ${won(loan)}까지입니다.`];
+    const stress = by === 'dsr' && dsrLimit({ ...p, type: 'fixed' }) - limits.dsr;
+    const most = Math.max(...Object.values(limits), 1);
+    const notes = { cap: '집값 구간별 최고액', dsr: `소득의 ${RULES.dsr}%`, ltv: `집값의 ${bank.ltv}%`, dti: `소득의 ${bank.dti}%` };
+    return [
+      h('h3', {}, `대출 한도 ${won(loan)}`),
+      h('p', {}, why, stress > 0.5 && ` 스트레스 금리가 없다면 ${won(stress)} 더 나옵니다.`),
+      h('ul', { class: 'limits' }, Object.entries(LIMITS).map(([k, name]) => h('li', { class: k === by ? 'on' : null },
+        h('span', {}, name, h('span', { class: 'sub' }, notes[k])),
+        h('span', { class: 'bar-of' }, h('i', { style: `width:${(limits[k] / most) * 100}%` })),
+        h('span', { class: 'n' }, won(limits[k]), k === by && h('span', { class: 'sub' }, '적용'))))),
+    ];
+  }
+
+  function working(p, bank, b) {
+    const add = stressRate(p.type, p.years);
+    const loan = b.ok ? b.need : b.loan;
+    const year = monthly(loan, p.rate + add, p.years) * 12;
+    const share = (x) => (p.income ? `${((x / p.income) * 100).toFixed(1)}%` : '-');
+    const other = monthly(loan, p.rate, p.years) * 12 + p.interest;
+    return [
+      h('summary', {}, `계산 과정: DSR ${share(year + p.debts)}, DTI ${share(other)}`),
+      h('ol', {},
+        h('li', {}, `DSR에 쓰는 금리: ${p.rate.toFixed(2)}% + 스트레스 ${add.toFixed(2)}% = ${(p.rate + add).toFixed(2)}%. ${RATE_TYPES[p.type].name}은 스트레스 금리 ${RULES.stress}%의 ${Math.round((add / RULES.stress) * 100)}%만 더합니다.`),
+        h('li', {}, `대출 ${won(loan)}의 1년 원리금: ${won(year)}`),
+        h('li', {}, `DSR: (${won(year)} + 다른 대출 원리금 ${won(p.debts)}) / 소득 ${won(p.income)} = ${share(year + p.debts)}. 기준은 ${RULES.dsr}%입니다.`),
+        h('li', {}, `DTI: 스트레스 금리 없이, 다른 대출은 이자만 더해 ${share(other)}. 기준은 ${bank.dti}%입니다.`)),
+    ];
+  }
+
+  /** The 디딤돌 conditions one by one, and what it gives at the target price, or at the highest price it reaches. */
+  function fund(p, d, place, asked, m2) {
+    const price = asked ?? (d.ok ? Math.min(d.home.price, maxPrice(p, place, m2, (x) => didimLoan(p, d, place, x).loan)) : 0);
+    const mark = { true: '충족', false: '안 됨', null: '확인 필요' };
+    const checks = [...d.checks,
+      { name: '집값', ok: !asked || price <= d.home.price, text: `${won(d.home.price)} 이하` },
+      ...(target ? [{ name: '면적', ok: m2 <= d.home.m2, text: `전용 ${d.home.m2}㎡ 이하` }] : [])];
+    const fits = checks.every((x) => x.ok !== false);
+    const failed = checks.filter((x) => x.ok === false).map((x) => x.name);
+    const one = didimLoan(p, d, place, price);
+    const b = budget(p, place, price, m2, one.loan);
+    const text = !d.ok ? `${failed.join(', ')} 조건이 맞지 않아 받을 수 없습니다.`
+      : !asked ? `디딤돌로는 ${won(price)}까지 살 수 있습니다. 그때 대출은 ${won(b.need)}, 매달 ${pay(b.need, d.rate, d.years)}입니다.`
+      : !fits ? `내 조건은 맞지만 목표 집값 ${won(price)}은 ${failed.join(', ')} 조건을 넘습니다.`
+        : b.ok ? `목표 집값 ${won(price)}에 필요한 ${won(b.need)}을 빌릴 수 있습니다. 매달 ${pay(b.need, d.rate, d.years)}입니다.`
+          : `목표 집값 ${won(price)}에는 ${won(one.loan)}까지 나와 ${won(Math.ceil(b.short))} 모자랍니다.`;
+    const by = { cap: '상품 최고액', ltv: `집값의 ${DIDIMDOL.ltv}%${one.deduct ? `에서 방공제 ${won(one.deduct)} 뺌` : ''}`, dti: `소득의 ${DIDIMDOL.dti}% (DTI)` }[one.by];
+    return [
+      h('h3', {}, `${d.name}: ${d.ok && fits ? (d.open || checks.some((x) => x.ok == null) ? '가능성 있음' : '가능') : '안 됨'}`),
+      h('p', {}, text, d.ok && fits && by && ` 한도를 정한 것: ${by}.`),
+      h('ul', { class: 'checks' }, checks.map((x) => h('li', { class: x.ok === false ? 'no' : x.ok ? 'yes' : null }, h('b', {}, `${x.name} ${mark[x.ok]}`), ` ${x.text}`))),
+      h('p', { class: 'sub' }, `${d.ok ? `금리 연 ${d.rate.toFixed(2)}% (${d.years}년, 우대금리 빼기 전), 최고 ${won(d.cap)}. ` : ''}전용 ${d.home.m2}㎡ 이하 집만 되고, 한 달 안에 전입해 2년 이상 살아야 합니다. 은행 대출과 합쳐서 계산하지 않습니다.`),
+    ];
+  }
+
+  // ---- 목표 단지
+  function drawFound() {
+    const q = $('b-find').value.replace(/\s/g, '').toLowerCase();
+    const box = $('b-found');
+    box.replaceChildren();
+    if (q.length < 2 || !data) return;
+    const names = new Map(data.regions.map((r) => [r.code, r]));
+    const found = new Map();
+    for (const row of data.rows) {
+      if (row.trade_med12 == null) continue;
+      const c = data.complexes.get(row.region)?.[row.b];
+      if (!c || !nameOf(c).replace(/\s/g, '').toLowerCase().includes(q)) continue;
+      const key = `${row.region}/${row.b}`;
+      if (!found.has(key)) found.set(key, { c, r: names.get(row.region), n: 0, rows: [] });
+      const x = found.get(key);
+      x.n += row.trade_n12;
+      x.rows.push({ m2: c.areas[row.a], price: row.trade_med12, n: row.trade_n12 });
+    }
+    const list = [...found.values()].sort((a, b) => b.n - a.n).slice(0, 6);
+    box.append(...list.map((x) => h('li', {}, h('span', {}, h('b', {}, nameOf(x.c)), h('span', { class: 'sub' }, `${x.r.sido} ${x.r.name} ${x.c.dong}`)),
+      h('span', { class: 'sizes' }, x.rows.sort((a, b) => b.n - a.n).slice(0, 4).map((s) => h('button', { type: 'button', onclick: () => aim(x, s) }, `${areaShort(s.m2)} ${money(s.price)}`))))));
+    if (!list.length) box.append(h('li', { class: 'sub' }, '최근 12개월에 거래된 아파트 중에는 없습니다.'));
+  }
+
+  function aim(x, s) {
+    target = { name: nameOf(x.c), m2: s.m2, ...placeOf(x.r) };
+    m.price = String(s.price / 10000);
+    $('b-find').value = '';
+    drawFound();
+    save();
+    refresh();
+  }
+
+  function save() {
+    try { localStorage.setItem(SAVED, JSON.stringify({ ...m, target })); } catch { /* as above */ }
   }
 
   // ---- 지도
@@ -131,7 +288,7 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
 
   function select() {
     const byCode = new Map(data.regions.map((r) => [r.code, r]));
-    const rows = withinReach(data.rows, data.regions, readMoney(m));
+    const rows = withinReach(data.rows, data.regions, data.complexes, readMoney(m));
     hits = targets(rows, data.complexes, { ...f, deal: 'trade' }, f.dest ? rail : null, () => 0);
     countKnown();
     for (const x of hits) {
@@ -204,11 +361,24 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
   }
 
   // ---- 단지 목록
+  /** 디딤돌 where it covers this home, because it costs less, and otherwise the bank loan. Taxes and fees are in `need`. */
+  function best(p, d, place, { price, m2 }) {
+    if (d.ok && m2 <= d.home.m2 && price <= d.home.price && d.rate < p.rate) {
+      const b = budget(p, place, price, m2, didimLoan(p, d, place, price).loan);
+      if (b.ok) return { need: b.need, name: '디딤돌', rate: d.rate, years: d.years };
+    }
+    const b = budget(p, place, price, m2, bankLoan(p, place, price).loan);
+    // Within reach by 디딤돌 only.
+    return b.ok ? { need: b.need, name: '은행', rate: p.rate, years: p.years } : { need: b.need, name: '디딤돌', rate: d.rate, years: d.years };
+  }
+
   function drawList() {
     const g = groups.get(picked);
     $('b-list').hidden = !g;
     if (!g) return;
     const p = readMoney(m);
+    const d = p && didimdol(p);
+    const where = new Map(data.regions.map((r) => [r.code, placeOf(r)]));
     const names = new Map(data.regions.map((r) => [r.code, r.name]));
     const inside = hits.filter((x) => x.group === picked);
     const to = f.dest ? findStation(rail, f.dest) : -1;
@@ -221,13 +391,13 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
       h('thead', {}, h('tr', {}, heads.map((x) => h('th', { scope: 'col' }, x)))),
       h('tbody', {}, inside.length ? inside.slice(0, limit).map((x) => {
         const main = x.rows[0];
-        const loan = p && Math.max(0, main.price - p.cash);
+        const loan = p && best(p, d, where.get(x.region), main);
         return h('tr', { onclick: () => onOpen(x.key, main.a) },
           h('td', { class: 'who' }, h('button', { type: 'button', onclick: (e) => { e.stopPropagation(); onOpen(x.key, main.a); } }, nameOf(x.c)),
             h('span', { class: 'sub' }, [names.get(x.region), x.c.dong, x.c.built && `${x.c.built}년`].filter(Boolean).join(' '))),
           td('12개월 중앙값', [x.rows.slice(0, 3).map(line), x.rows.length > 3 && h('span', { class: 'sub' }, `외 ${x.rows.length - 3}개 면적`)]),
-          p && td('필요한 대출', [h('span', { class: 'keep' }, loan ? money(Math.ceil(loan)) : '없음'), h('span', { class: 'sub' }, `${areaShort(main.m2)} 기준`)]),
-          p && td('매달 상환', loan ? `${count(Math.round(monthly(loan, p.rate, p.years)))}만원` : '없음'),
+          p && td('필요한 대출', [h('span', { class: 'keep' }, loan.need ? won(Math.ceil(loan.need)) : '없음'), h('span', { class: 'sub' }, `${loan.need ? `${loan.name}, ` : ''}${areaShort(main.m2)} 기준`)]),
+          p && td('매달 상환', loan.need ? pay(loan.need, loan.rate, loan.years) : '없음'),
           td('거래', `${count(x.n)}건`),
           td('세대수', x.units && `${count(x.units)}세대`),
           td('주차', x.cars == null ? null : `세대당 ${x.cars.toFixed(2)}대`),
@@ -267,20 +437,25 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
     }
     $('b-places').hidden = false;
     drawPlaces();
+    drawFound();
   }
 
   const later = (job, ms) => { clearTimeout(timer); timer = setTimeout(job, ms); };
-  form.addEventListener('input', () => later(() => {
-    for (const k of Object.keys(MONEY)) m[k] = form.elements[k].value.trim();
-    try { localStorage.setItem(SAVED, JSON.stringify(m)); } catch { /* as above */ }
+  form.addEventListener('input', (e) => (e.target.id === 'b-find' ? drawFound() : later(() => {
+    const before = m.price;
+    for (const k of Object.keys(MONEY)) m[k] = form.elements[k].type === 'checkbox' ? (form.elements[k].checked ? '1' : '') : form.elements[k].value.trim();
+    if (m.price !== before) target = null;
+    save();
     limit = PAGE;
     refresh();
-  }, 200));
+  }, 200)));
+  for (const b of $('b-side').children) b.addEventListener('click', () => { side = b.dataset.side === 'yes'; drawLoan(); });
   form.addEventListener('submit', (e) => e.preventDefault());
   form.addEventListener('reset', (e) => {
     e.preventDefault();
     clearTimeout(timer);
     m = { ...MONEY };
+    target = null;
     try { localStorage.removeItem(SAVED); } catch { /* as above */ }
     refresh();
   });

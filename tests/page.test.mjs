@@ -8,7 +8,9 @@ import { exactOnly, pickDeals } from '../site/js/data.js';
 import { bandOf, groupOf, groupsOf, NAMED_AREAS, regionsFor, SEOUL_GROUPS } from '../site/js/groups.js';
 import { TARGET_DEFAULTS, targets } from '../site/js/targets.js';
 import { readMoney, stepOf, withinReach } from '../site/js/budget.js';
-import { check, dsrLimit, isRegulated, maxPrice, monthly as payment, RULES, stressRate } from '../site/js/loan.js';
+import { AVERAGE, bankLoan, budget, dsrLimit, isRegulated, maxPrice, monthly as payment, RULES, stressRate, useAverages } from '../site/js/loan.js';
+import { costsOf } from '../site/js/costs.js';
+import { deductOf, didimdol, didimLoan } from '../site/js/didimdol.js';
 
 const c = (o) => ({ name: '테스트', dong: '시험동', built: 2010, areas: [59.9, 84.9], parking: null, commute: null, ...o });
 const row = (b, a, o) => ({ region: '1', b, a, trade_last: 100000, trade_last_date: '2026-01-01', ...o });
@@ -215,16 +217,21 @@ test('a 단지 split between schools says so, with its 동', () => {
 });
 
 // Made-up amounts, 만원.
-const buyer = (o) => ({ buyer: 'none', cash: 50000, income: 10000, debts: 0, rate: 5, years: 30, type: 'variable', ...o });
+const buyer = (o) => ({ buyer: 'none', home: 'family', kids: 0, newlywed: false, birth: false, cash: 50000, moving: 0, assets: 30000, income: 9000, single: null,
+  debts: 0, interest: 0, rate: 5, years: 30, type: 'variable', ...o });
+const seoul = { regulated: true, deduct: 5500 };
+const incheon = { regulated: false, deduct: 4800 };
 
-test('예산 검토: monthly payment and DSR', () => {
+test('예산 검토: monthly payment, DSR and DTI', () => {
   // 1억 at 6% over 30 years is 59.955만 a month.
   assert.equal(payment(10000, 6, 30).toFixed(3), '59.955');
   assert.equal(payment(12000, 0, 10), 100);
-  const p = buyer();
   // At the limit, a year of payments at the stressed rate is 40% of the income.
-  assert.ok(Math.abs(payment(dsrLimit(p), 8, 30) * 12 - 4000) < 1e-6);
-  assert.equal(dsrLimit(buyer({ debts: 4000 })), 0);
+  assert.ok(Math.abs(payment(dsrLimit(buyer()), 8, 30) * 12 - 3600) < 1e-6);
+  assert.equal(dsrLimit(buyer({ debts: 3600 })), 0);
+  // The DTI has no stress rate and counts only the interest of other loans.
+  const { limits } = bankLoan(buyer({ debts: 1000, interest: 300 }), incheon, 50000);
+  assert.ok(Math.abs(payment(limits.dti, 5, 30) * 12 - (5400 - 300)) < 1e-6);
 });
 
 test('예산 검토: stress rate by loan type and term', () => {
@@ -233,35 +240,102 @@ test('예산 검토: stress rate by loan type and term', () => {
   assert.equal(stressRate('reset10', 10), 0);
 });
 
-test('예산 검토: LTV by buyer and place, and the cap by price', () => {
-  const at = (who, regulated, price) => check(buyer({ buyer: who, income: 100000 }), regulated, price);
-  assert.deepEqual(['none', 'first', 'modest', 'moving', 'owner'].map((w) => [at(w, true, 50000).ltv, at(w, false, 50000).ltv]), [[40, 70], [70, 70], [40, 70], [40, 70], [0, 0]]);
-  assert.deepEqual([150000, 150001, 250000, 250001].map((x) => at('none', true, x).cap), [60000, 40000, 40000, 20000]);
+test('예산 검토: LTV by buyer and place, the cap by price, and the limit that decides', () => {
+  const at = (who, place, price) => bankLoan(buyer({ buyer: who, income: 100000 }), place, price);
+  assert.deepEqual(['none', 'first', 'modest', 'moving', 'owner', 'owners'].map((w) => [at(w, seoul, 50000).ltv, at(w, incheon, 50000).ltv]), [[40, 70], [70, 70], [40, 70], [40, 70], [0, 0], [0, 0]]);
+  assert.deepEqual([150000, 150001, 250000, 250001].map((x) => at('none', seoul, x).limits.cap), [60000, 40000, 40000, 20000]);
   const modest = buyer({ buyer: 'modest', income: 9000 });
-  assert.deepEqual([check(modest, true, 90000).ltv, check(modest, true, 90001).ltv], [60, 40]);
+  assert.deepEqual([bankLoan(modest, seoul, 90000).ltv, bankLoan(modest, seoul, 90001).ltv], [60, 40]);
+  assert.deepEqual([at('none', seoul, 50000).by, at('first', seoul, 120000).by, bankLoan(buyer({ income: 3000 }), incheon, 90000).by], ['ltv', 'cap', 'dsr']);
 });
 
-test('예산 검토: the highest price is the last one that cash and loan cover', () => {
-  for (const cash of [0, 5000, 30000, 95000, 111000]) for (const income of [0, 5000, 9000, 60000]) for (const who of Object.keys(RULES.buyers)) for (const regulated of [true, false]) {
-    const p = buyer({ cash, income, buyer: who });
-    const { price } = maxPrice(p, regulated);
-    assert.ok(check(p, regulated, price).ok, JSON.stringify([p, regulated, price]));
-    for (const more of [2, 500, 20000, 100000]) assert.ok(!check(p, regulated, price + more).ok, JSON.stringify([p, regulated, price + more]));
+test('예산 검토: taxes and fees', () => {
+  const at = (o, place, price, m2 = 84) => costsOf(buyer(o), place, price, m2);
+  const near = (x, y) => assert.ok(Math.abs(x - y) < 0.01, `${x} is not ${y}`);
+  assert.deepEqual([60000, 70000, 75000, 90000, 90001].map((x) => at({}, seoul, x).rate), [1, 1.6667, 2, 3, 3]);
+  // 5억: 취득세 500, 지방교육세 50, 중개보수 200 and its 부가세 20.
+  near(at({}, seoul, 50000).total, 770);
+  near(at({}, seoul, 50000, 100).rural, 100);
+  // 생애최초 takes off 200, and the 지방교육세 on it.
+  near(at({ buyer: 'first' }, seoul, 50000).total, 550);
+  assert.equal(at({ buyer: 'first' }, seoul, 120001).relief, 0);
+  assert.equal(at({ buyer: 'first', birth: true }, seoul, 50000).relief, 500);
+  assert.deepEqual([at({ buyer: 'owner' }, seoul, 50000).rate, at({ buyer: 'owner' }, incheon, 50000).rate, at({ buyer: 'owners' }, seoul, 50000).rate, at({ buyer: 'owners' }, incheon, 50000).rate], [8, 1, 12, 8]);
+  assert.deepEqual([19999, 20000, 90000, 120000, 150000].map((x) => at({}, seoul, x).percent), [0.5, 0.4, 0.5, 0.6, 0.7]);
+  near(at({}, seoul, 19000).fee, 88);
+});
+
+test('예산 검토: the highest price is the last one that cash and loan cover with all costs', () => {
+  for (const cash of [0, 5000, 31000, 97000, 111000]) for (const income of [0, 3000, 9000, 60000]) for (const who of Object.keys(RULES.buyers)) for (const place of [seoul, incheon]) for (const m2 of [84, 120]) {
+    const p = buyer({ cash, income, buyer: who, moving: 500 });
+    const ok = (price) => budget(p, place, price, m2, bankLoan(p, place, price).loan).ok;
+    const price = maxPrice(p, place, m2, (x) => bankLoan(p, place, x).loan);
+    const note = JSON.stringify([p, place, price]);
+    if (price) assert.ok(ok(price), note);
+    for (const more of [1, 500, 20000, 100000]) assert.ok(!ok(price + more), note);
+    for (const less of [1, 500, 20000]) if (price > less) assert.ok(ok(price - less), note);
   }
-  assert.deepEqual(maxPrice(buyer({ cash: 95000, income: 60000 }), true), { price: 150000, edge: true });
+  const p = buyer({ cash: 10000 });
+  const b = budget(p, seoul, 60000, 84, 20000);
+  assert.ok(!b.ok && Math.abs(b.short - (60000 + b.costs.total - 30000)) < 0.01);
 });
 
-test('예산 검토: homes within reach depend on 규제지역, and nothing is hidden before a budget is given', () => {
+test('디딤돌: each condition, the product and its amounts', () => {
+  const d = (o) => didimdol(buyer({ income: 5500, ...o }));
+  const failed = (o) => d(o).checks.filter((x) => x.ok === false).map((x) => x.name);
+  assert.deepEqual([d({}).ok, d({}).cap, d({}).home.price, d({}).rate], [true, 20000, 50000, 3.8]);
+  assert.deepEqual([d({ buyer: 'first' }).cap, d({ kids: 2 }).cap, d({ kids: 2 }).home.price], [24000, 32000, 60000]);
+  assert.deepEqual([failed({ income: 6001 }), failed({ buyer: 'first', income: 7000 }), failed({ kids: 2, income: 7001 }), failed({ newlywed: true, income: 8500 })], [['소득'], [], ['소득'], []]);
+  assert.deepEqual([failed({ assets: 51101 }), failed({ buyer: 'owner' }), failed({ home: 'alone' })], [['순자산'], ['무주택'], ['단독세대주']]);
+  assert.deepEqual([d({ home: 'alone30' }).cap, d({ home: 'alone30' }).home], [15000, { price: 30000, m2: 60 }]);
+  // An answer that is missing is asked for, not failed.
+  assert.deepEqual([d({ assets: null }).ok, d({ assets: null }).open], [true, true]);
+  // 신혼: the applicant's own income can count, at the highest rate and 0.3 more.
+  assert.deepEqual([failed({ newlywed: true, income: 11000, single: 6001 }), failed({ newlywed: true, income: 11000, single: 6000 }), d({ newlywed: true, income: 11000, single: 6000 }).rate, d({ newlywed: true, income: 11000, single: 6000 }).income], [['소득'], [], 4.45, 6000]);
+  assert.deepEqual([d({ newlywed: true, buyer: 'first' }).name, d({ newlywed: true, buyer: 'first' }).rate], ['신혼부부전용 디딤돌', 3.5]);
+  const birth = d({ birth: true, income: 12000 });
+  assert.deepEqual([birth.name, birth.cap, birth.home.price, birth.rate, birth.ok], ['신생아 특례 디딤돌', 40000, 90000, 3.5, true]);
+  assert.deepEqual([failed({ birth: true, income: 19000, single: 13001 }), failed({ birth: true, income: 19000, single: 10000 }), failed({ birth: true, income: 20001, single: 10000 })], [['소득'], [], ['소득']]);
+  assert.equal(d({ years: 25 }).years, 20);
+});
+
+test('디딤돌: 방공제, DTI and the price limit', () => {
+  const p = buyer({ income: 5500, kids: 2 });
+  const d = didimdol(p);
+  assert.deepEqual([didimLoan(p, d, seoul, 40000).loan, didimLoan(p, d, seoul, 40000).by], [22500, 'ltv']);
+  assert.equal(didimLoan(p, d, seoul, 60001).loan, 0);
+  const birth = buyer({ income: 12000, birth: true });
+  assert.equal(didimLoan(birth, didimdol(birth), seoul, 40000).loan, 28000);
+  const low = buyer({ income: 4000 });
+  assert.equal(didimLoan(low, didimdol(low), seoul, 20000).loan, 14000);
+  assert.deepEqual([['서울', '중구'], ['인천', '연수구'], ['인천', '강화군'], ['경기', '용인시 수지구'], ['경기', '광주시'], ['경기', '가평군']].map(([sido, name]) => deductOf({ sido, name })), [5500, 4800, 2500, 4800, 2800, 2500]);
+});
+
+test('예산 검토: homes within reach depend on place and size, and nothing is hidden before a budget is given', () => {
   assert.ok(isRegulated({ sido: '서울', name: '중구' }) && isRegulated({ sido: '경기', name: '용인시 기흥구' }));
   assert.ok(!isRegulated({ sido: '경기', name: '용인시 처인구' }) && !isRegulated({ sido: '인천', name: '연수구' }));
-  const form = { buyer: 'none', cash: '3', costs: '0.5', income: '20000', debts: '', type: 'variable', rate: '', years: '30', price: '' };
+  const form = { buyer: 'none', home: 'family', kids: '0', newlywed: '', birth: '', cash: '3', costs: '0.1', assets: '', income: '20000', single: '', debts: '500', interest: '', type: 'variable', rate: '', years: '30', price: '' };
   assert.equal(readMoney({ ...form, cash: '' }), null);
-  assert.equal(readMoney(form).cash, 25000);
+  const p = readMoney(form);
+  assert.deepEqual([p.cash, p.moving, p.assets, p.interest], [30000, 1000, null, 500]);
   const regions = [{ code: '1', sido: '서울', name: '중구' }, { code: '2', sido: '인천', name: '연수구' }];
-  const rows = [['1', 41000], ['1', 42000], ['2', 83000], ['2', 84000], ['2', null]].map(([region, trade_med12]) => ({ region, trade_med12 }));
-  assert.deepEqual(withinReach(rows, regions, readMoney(form)).map((x) => x.trade_med12), [41000, 83000]);
-  assert.equal(withinReach(rows, regions, null), rows);
+  const complexes = new Map([['1', [{ areas: [84, 120] }]], ['2', [{ areas: [84, 120] }]]]);
+  const top = (place, m2) => maxPrice(p, place, m2, (x) => bankLoan(p, place, x).loan);
+  const rows = [['1', 0, seoul, 84], ['1', 1, seoul, 120], ['2', 0, incheon, 84]].flatMap(([region, a, place, m2]) => [0, 1].map((more) => ({ region, b: 0, a, trade_med12: top(place, m2) + more, fits: !more })));
+  assert.deepEqual(withinReach([...rows, { region: '1', b: 0, a: 0, trade_med12: null }], regions, complexes, p), rows.filter((x) => x.fits));
+  assert.ok(top(seoul, 120) < top(seoul, 84) && top(seoul, 84) < top(incheon, 84));
+  assert.equal(withinReach(rows, regions, complexes, null), rows);
   assert.deepEqual([0, 1, 29, 30, 500].map((n) => stepOf(n)?.[0]), [undefined, 1, 1, 30, 400]);
+});
+
+test('예산 검토: newer average rates replace the built-in ones, older ones do not', () => {
+  const before = { ...AVERAGE };
+  useAverages({ month: '2026-09', all: 1, fixed: 1, variable: 1 });
+  useAverages(null);
+  assert.deepEqual(AVERAGE, before);
+  useAverages({ month: '2027-01', all: 4.5, fixed: 4.6, variable: 4.4 });
+  assert.deepEqual([AVERAGE.month, AVERAGE.variable], ['2027년 1월', 4.4]);
+  Object.assign(AVERAGE, before);
 });
 
 test('예산 검토: every named area and 서울 group has an outline', () => {

@@ -1,0 +1,22 @@
+name: Update average rates
+on:
+  schedule: # 한국은행 publishes the last month near the end of each month
+    - cron: "10 1 1,28 * *" # 10:10 in Korea
+  workflow_dispatch:
+permissions:
+  contents: write # the result is kept in the raw-data release
+jobs:
+  rates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the newest averages
+        run: |
+          if [ -z "$ECOS_API_KEY" ]; then echo "::notice::No ECOS_API_KEY yet, so the page keeps its built-in rates"; exit 0; fi
+          mkdir -p raw
+          python3 -m pipeline.rates raw/rates.json
+          gh release upload raw-data raw/rates.json --clobber
