@@ -9,7 +9,10 @@ import json
 import sys
 from pathlib import Path
 
+from pyproj import Transformer
+
 from .nearby import nearest_stations
+from .roads import Link, Network
 
 DESTINATIONS = ("삼성역", "강남역", "종각역")
 ROAD_BASIS = (
@@ -20,10 +23,6 @@ ROAD_BASIS = (
 
 class Roads:
     def __init__(self, path, stations):
-        from pyproj import Transformer
-
-        from .roads import Link, Network
-
         with gzip.open(path, "rt", encoding="utf-8") as file:
             rows = json.load(file)
         self.project = Transformer.from_crs(4326, 5181, always_xy=True).transform

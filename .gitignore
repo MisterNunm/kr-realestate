@@ -1,3 +1,6 @@
 __pycache__/
 /raw/
 /site/data/
+/download/
+/out/
+.pytest_cache/

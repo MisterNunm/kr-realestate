@@ -1,11 +1,11 @@
 name: Publish page
 on:
   workflow_run:
-    workflows: ["Collect 실거래가"]
+    workflows: ["Collect 실거래가", "Build commute data"]
     types: [completed]
   push:
     branches: [main]
-    paths: ["site/**", "collector/build.py", "buildings/enrich.py", ".github/workflows/publish.yml"]
+    paths: ["site/**", "collector/build.py", "buildings/enrich.py", "pipeline/commute/enrich.py", ".github/workflows/publish.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,11 +32,20 @@ jobs:
           count=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.tag_name == "raw-data") | .assets[]] | length')
           if [ "$count" != 0 ]; then
             gh release download raw-data --dir raw --pattern "*.jsonl.gz"
+            gh release download raw-data --dir raw --pattern "commute-*.json.gz" || echo "::notice::No commute data yet"
           fi
       - run: python3 -m collector build
       - name: Add coordinates, 주차 and 배정 초등학교
         if: ${{ hashFiles('site/data/meta.json') != '' }}
         run: python3 -m buildings enrich
+      - name: Add commute and driving times
+        if: ${{ hashFiles('site/data/meta.json') != '' && hashFiles('raw/commute-rail.json.gz') != '' && hashFiles('raw/commute-roads.json.gz') != '' }}
+        run: |
+          python3 -m venv /tmp/commute
+          /tmp/commute/bin/pip install -q -r pipeline/commute/requirements.txt
+          mkdir -p site/data/commute
+          gunzip -c raw/commute-rail.json.gz > site/data/commute/rail.json
+          /tmp/commute/bin/python -m pipeline.commute.enrich site/data raw/commute-roads.json.gz
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

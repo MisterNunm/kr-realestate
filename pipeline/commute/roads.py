@@ -75,25 +75,33 @@ class Network:
         ])
 
     def times_to(self, x, y, costs):
-        """Minutes from the end of every link to the road beside x, y."""
+        """What drive needs for one target: minutes from the end of every link, and the links beside it."""
+        beside = self.access(x, y)
         size, arrive = self.size, self.size  # one extra node for the target
         cheapest = {}
         for i, cost in enumerate(costs):
             if np.isfinite(cost):
                 pair = self.finishes[i], self.starts[i]  # reversed, to search from the target
                 cheapest[pair] = min(cost, cheapest.get(pair, np.inf))
-        for i, (_, share) in self.access(x, y).items():
+        for i, (_, share) in beside.items():
             if np.isfinite(costs[i]):
                 pair = arrive, self.starts[i]
                 cheapest[pair] = min(costs[i] * share, cheapest.get(pair, np.inf))
         rows, columns = zip(*cheapest)
         values = [max(v, 1e-6) for v in cheapest.values()]
         graph = csr_matrix((values, (rows, columns)), shape=(size + 1, size + 1))
-        return dijkstra(graph, indices=arrive)[self.finishes]
+        return dijkstra(graph, indices=arrive)[self.finishes], beside
 
-    def drive(self, x, y, costs, times):
-        """Minutes from the road beside x, y, or None."""
-        options = [costs[i] * (1 - share) + times[i] for i, (_, share) in self.access(x, y).items()]
+    def drive(self, x, y, costs, target):
+        """Minutes from the road beside x, y to a target from times_to, or None."""
+        times, beside = target
+        options = []
+        for i, (_, share) in self.access(x, y).items():
+            if not np.isfinite(costs[i]):
+                continue
+            options.append(costs[i] * (1 - share) + times[i])
+            if i in beside and beside[i][1] >= share:  # both on the same link, target ahead
+                options.append(costs[i] * (beside[i][1] - share))
         best = min(options, default=np.inf)
         return None if not np.isfinite(best) else max(1, round(float(best)))
 

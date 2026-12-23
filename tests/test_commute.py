@@ -1,5 +1,6 @@
 """All stations, trains and roads here are made up."""
 
+import gzip
 import json
 from datetime import time
 
@@ -159,3 +160,17 @@ def test_national_timetable_formats():
         ("의정부경전철", "발곡역", 313, None),
     ]
     assert rows[8][0][0] == "descending"
+
+
+def test_roads_on_a_building(tmp_path):
+    stations = [{"name": n, "lat": 37.5, "lng": 127.0 + i / 100} for i, n in enumerate(enrich.DESTINATIONS)]
+    project = enrich.Transformer.from_crs(4326, 5181, always_xy=True).transform
+    west, east = project(126.99, 37.5), project(127.03, 37.5)
+    path = tmp_path / "roads.json.gz"
+    with gzip.open(path, "wt", encoding="utf-8") as file:
+        json.dump([["1", "큰길", True, [west, east], 20, 40], ["2", "큰길", True, [east, west], 20, None]], file)
+    road = enrich.Roads(path, stations).describe(37.5, 126.995)
+    assert road["near"][0]["name"] == "큰길" and road["near"][0]["m"] <= 20
+    first = road["drive"][0]
+    assert (first["to"], first["peak"], first["offpeak"]) == ("삼성역", 1, 1)
+    assert enrich.Roads(path, stations).describe(37.9, 127.0) is None
