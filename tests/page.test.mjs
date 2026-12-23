@@ -250,7 +250,8 @@ test('예산 검토: LTV by buyer and place, the cap by price, and the limit tha
 });
 
 test('예산 검토: taxes and fees', () => {
-  const at = (o, place, price, m2 = 84) => costsOf(buyer(o), place, price, m2);
+  // Taxes and the 중개보수 only: the bond and the 등기 비용 have a test of their own.
+  const at = (o, place, price, m2 = 84) => { const c = costsOf(buyer(o), place, price, m2); return { ...c, total: c.total - c.bond.cost - c.registry }; };
   const near = (x, y) => assert.ok(Math.abs(x - y) < 0.01, `${x} is not ${y}`);
   assert.deepEqual([60000, 70000, 75000, 90000, 90001].map((x) => at({}, seoul, x).rate), [1, 1.6667, 2, 3, 3]);
   // 5억: 취득세 500, 지방교육세 50, 중개보수 200 and its 부가세 20.
@@ -263,6 +264,22 @@ test('예산 검토: taxes and fees', () => {
   assert.deepEqual([at({ buyer: 'owner' }, seoul, 50000).rate, at({ buyer: 'owner' }, incheon, 50000).rate, at({ buyer: 'owners' }, seoul, 50000).rate, at({ buyer: 'owners' }, incheon, 50000).rate], [8, 1, 12, 8]);
   assert.deepEqual([19999, 20000, 90000, 120000, 150000].map((x) => at({}, seoul, x).percent), [0.5, 0.4, 0.5, 0.6, 0.7]);
   near(at({}, seoul, 19000).fee, 88);
+});
+
+test('예산 검토: 채권 할인료 and 등기 비용', () => {
+  const near = (x, y) => assert.ok(Math.abs(x - y) < 0.01, `${x} is not ${y}`);
+  const at = (o, place, price) => costsOf(buyer(o), place, price, 84);
+  // 5억 at 69%: 시가표준액 3.45억, 26/1000 in 서울 and 21/1000 elsewhere, 4% of it lost.
+  const a = at({}, { regulated: true, metro: true }, 50000);
+  near(a.bond.value, 34500); near(a.bond.bond, 897); near(a.bond.cost, 35.88);
+  near(at({}, { regulated: false, metro: false }, 50000).bond.bond, 724.5);
+  // Below 2천만원 of 시가표준액 nothing is bought.
+  assert.equal(at({}, { regulated: false, metro: true }, 2800).bond.bond, 0);
+  // 법무사 보수 of the table: 5억 is 600,000원, plus 40,000원 for the bond and 10% 부가세, plus 10,000원 filing.
+  near(a.registry, 70.4 + 1);
+  // A quote typed in replaces the table.
+  near(costsOf({ ...buyer({}), scrivener: 80 }, { regulated: true, metro: true }, 50000, 84).registry, 81);
+  near(costsOf({ ...buyer({}), discount: 0 }, { regulated: true, metro: true }, 50000, 84).bond.cost, 0);
 });
 
 test('예산 검토: the highest price is the last one that cash and loan cover with all costs', () => {
