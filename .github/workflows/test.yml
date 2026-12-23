@@ -1,0 +1,25 @@
+name: Tests
+on:
+  push:
+    paths: ["collector/**", "site/**", "tests/**", ".github/workflows/test.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest tests.test_collector
+      - name: Test the page
+        if: ${{ hashFiles('tests/page.test.mjs') != '' }}
+        run: node --test tests/page.test.mjs
+      - name: Check the key and the real APIs
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+        run: |
+          if [ -z "$DATA_GO_KR_KEY" ]; then
+            echo "::notice::DATA_GO_KR_KEY is not set in this repository, so the real APIs were not checked"
+          else
+            python3 -m collector smoke
+          fi

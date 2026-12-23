@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- OpenStreetMap refuses tile requests that carry no referrer. -->
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>한국 부동산 워치</title>
+<meta name="description" content="수도권 국토교통부 실거래가를 단지별로 찾아보는 페이지">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%2315803d' d='M2 15V6h5v9zm7 0V1h5v14z'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="css/site.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<header class="top">
+  <h1>한국 부동산 워치</h1>
+  <p id="coverage"></p>
+</header>
+<p id="fixture" class="fixture" hidden>시험용 가짜 데이터입니다. 실제 단지나 거래가 아닙니다.</p>
+
+<form id="filters" class="filters" hidden autocomplete="off">
+  <fieldset class="seg" id="f-deal">
+    <legend>거래 유형</legend>
+    <label><input type="radio" name="deal" value="trade"><span>매매</span></label>
+    <label><input type="radio" name="deal" value="jeonse"><span>전세</span></label>
+    <label><input type="radio" name="deal" value="wolse"><span>월세</span></label>
+  </fieldset>
+  <label>주택 유형<select name="type"></select></label>
+  <label>시/도<select name="sido"></select></label>
+  <label>시/군/구<select name="region"></select></label>
+  <label>동<select name="dong"></select></label>
+  <label class="grow">단지명<input name="q" type="search" placeholder="단지명 또는 동"></label>
+  <div class="range" role="group" aria-labelledby="price-label">
+    <span id="price-label">최근 거래가 (억원)</span>
+    <span><input name="min" type="number" min="0" step="0.5" placeholder="최소" aria-label="최소 금액, 억원"> ~ <input name="max" type="number" min="0" step="0.5" placeholder="최대" aria-label="최대 금액, 억원"></span>
+  </div>
+  <label id="f-rent" hidden>월세 최대 (만원)<input name="rentMax" type="number" min="0" step="10" placeholder="제한 없음"></label>
+  <label>전용면적<select name="area"></select></label>
+  <label>준공<select name="built">
+    <option value="">전체</option><option value="2020">2020년 이후</option><option value="2015">2015년 이후</option>
+    <option value="2010">2010년 이후</option><option value="2000">2000년 이후</option><option value="1990">1990년 이후</option>
+  </select></label>
+  <label>주차 (세대당)<select name="parking">
+    <option value="">전체</option><option value="0.5">0.5대 이상</option><option value="1">1대 이상</option>
+    <option value="1.2">1.2대 이상</option><option value="1.5">1.5대 이상</option>
+  </select></label>
+  <label>통근 도착역<input name="dest" list="stations" placeholder="역 이름"></label>
+  <datalist id="stations"></datalist>
+  <label>통근 시간<select name="mins">
+    <option value="">전체</option><option value="20">20분 이내</option><option value="30">30분 이내</option>
+    <option value="45">45분 이내</option><option value="60">60분 이내</option><option value="90">90분 이내</option>
+  </select></label>
+  <button type="reset">초기화</button>
+</form>
+<p id="pending" class="pending" hidden></p>
+
+<main id="main">
+  <section class="results" aria-label="검색 결과">
+    <div class="bar">
+      <p id="status" role="status">불러오는 중</p>
+      <button type="button" id="view" class="mobile-only" hidden>지도 보기</button>
+      <label class="inline">정렬 <select id="sort">
+        <option value="recent">최근 거래순</option><option value="low">낮은 가격순</option>
+        <option value="high">높은 가격순</option><option value="built">신축순</option>
+      </select></label>
+    </div>
+    <ul id="list" class="list"></ul>
+    <button type="button" id="more" hidden>더 보기</button>
+  </section>
+  <section class="mapwrap" id="mapwrap" aria-label="지도" hidden>
+    <div id="map"></div>
+    <p id="map-note"></p>
+  </section>
+</main>
+
+<dialog id="detail" aria-labelledby="d-name"></dialog>
+
+<footer>
+  <p>출처: 국토교통부 실거래가 공개자료 (공공데이터포털). 계약일 기준이며, 해제된 거래는 통계에서 제외합니다.</p>
+  <p>면적은 전용면적입니다. 분양 평형(공급면적)과 다릅니다. 자료가 없는 항목은 "정보 없음"으로 표시합니다.</p>
+</footer>
+</body>
+</html>

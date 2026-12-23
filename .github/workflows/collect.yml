@@ -1,0 +1,46 @@
+name: Collect 실거래가
+on:
+  schedule:
+    - cron: "17 18 * * *" # 03:17 in Korea, every day
+  push: # start right away when this file changes, including the first merge
+    branches: [main]
+    paths: [".github/workflows/collect.yml"]
+  workflow_dispatch:
+    inputs:
+      smoke_only:
+        description: Only check that the key and both APIs work
+        type: boolean
+        default: false
+permissions:
+  contents: write # raw files are kept in a GitHub Release
+concurrency:
+  group: collect
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the key and both APIs
+        run: python3 -m collector smoke
+      - name: Get the raw files so far
+        if: ${{ !inputs.smoke_only }}
+        run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.tag_name == "raw-data")] | length')" = 0 ]; then
+            gh release create raw-data --prerelease --title "Raw 실거래가 data" \
+              --notes "국토교통부 실거래가 from data.go.kr, as returned by the API. Updated by the collect workflow."
+          fi
+          mkdir -p raw
+          if [ "$(gh release view raw-data --json assets --jq '.assets | length')" != 0 ]; then
+            gh release download raw-data --dir raw --pattern "*.jsonl.gz"
+          fi
+      - name: Collect missing and recent months
+        if: ${{ !inputs.smoke_only }}
+        run: |
+          # The 1st of the month (Korea) also re-reads the last 12 months for late cancellations.
+          [ "$(TZ=Asia/Seoul date +%d)" = 01 ] && refresh=12 || refresh=3
+          python3 -m collector collect --release --refresh "$refresh"

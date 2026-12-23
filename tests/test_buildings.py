@@ -1,0 +1,128 @@
+"""All rows here are made up."""
+
+import json
+import os
+import tempfile
+import unittest
+
+from buildings import api, enrich, match
+
+
+def id_row(number, address, name, road, kind="1", built="2003-12-26", units="100"):
+    return {"단지고유번호": number, "필지고유번호": "1159010500100010000", "주소": address,
+            "단지명_공시가격": name, "단지명_건축물대장": "", "단지명_도로명주소": "",
+            "단지종류": kind, "세대수": units, "사용승인일": built, "도로명주소": road}
+
+
+def seoul_row(name, road, detail, parking="120", x="126.95", y="37.5", units="100", built="2003-12-26"):
+    return {"k-아파트코드": "A1", "k-아파트명": name, "kapt도로명주소": f"서울특별시 동작구 {road} {detail}",
+            "주소(시군구)": "동작구", "주소(읍면동)": "가상동",
+            "나머지주소": "9-9", "주소(도로명)": road, "주소(도로상세주소)": detail,
+            "k-사용검사일-사용승인일": built, "k-전체세대수": units, "주차대수": parking,
+            "좌표X": x, "좌표Y": y}
+
+
+class Addresses(unittest.TestCase):
+    def test_split(self):
+        for text, expected in {
+            "서울특별시 종로구 청운동 3-150": ("종로구", "청운동", "3-150"),
+            "서울특별시 종로구 평창동 산 6-1": ("종로구", "평창동", "산6-1"),
+            "경기도 수원시 장안구 파장동 1": ("수원시 장안구", "파장동", "1"),
+            "경기도 남양주시 화도읍 창현리 5": ("남양주시", "화도읍 창현리", "5"),
+        }.items():
+            self.assertEqual(match.split_address(text), expected)
+
+
+class Matching(unittest.TestCase):
+    def records(self):
+        return match.from_id_file([
+            id_row("a", "서울특별시 동작구 가상동 1", "하나아파트", "가상로 1"),
+            id_row("b", "서울특별시 동작구 가상동 2", "두리", "가상로 2", built="1980-01-01", units="30"),
+            id_row("c", "서울특별시 동작구 가상동 3", "세찌빌라", "가상로 3", kind="3"),
+        ], {"11"})
+
+    def test_road_address_then_name(self):
+        records = self.records()
+        counts = match.add_seoul(records, [seoul_row("다른 이름", "가상로", "1"),
+                                           seoul_row("두리 아파트", "딴길", "8", parking="0")])
+        self.assertEqual(counts, {"road address": 1, "name": 1})
+        self.assertEqual(records[0]["parking"]["total"], 120)
+        self.assertIsNone(records[1]["parking"])  # 0 means unknown
+        self.assertEqual(records[1]["lat"], 37.5)
+
+    def test_rebuilt_site_is_not_matched(self):
+        records = self.records()
+        counts = match.add_seoul(records, [seoul_row("새단지", "가상로", "2")])
+        self.assertEqual(counts, {"not in the ID file": 1})
+        self.assertIsNone(records[1]["parking"])
+
+    def test_rental_block_is_not_the_whole(self):
+        records = self.records()
+        records[0]["units"] = 1000
+        counts = match.add_seoul(records, [seoul_row("하나(임대)", "가상로", "1", units="300")])
+        self.assertEqual(counts, {"not in the ID file": 1})
+
+    def test_year_and_size(self):
+        records = self.records()
+        counts = match.add_seoul(records, [seoul_row("모르는 이름", "", "")])
+        self.assertEqual(counts, {"not in the ID file": 1})  # two 단지 fit, so neither is used
+        records = self.records()[:2]
+        counts = match.add_seoul(records, [seoul_row("모르는 이름", "", "")])
+        self.assertEqual(counts, {"year and size": 1})
+
+    def test_placeholder_parking_is_unknown(self):
+        self.assertIsNone(match.spaces("1", 834))
+        self.assertEqual(match.spaces("100", 834), 100)
+        self.assertIsNone(match.spaces("997", 130))
+
+    def test_bad_coordinates_are_dropped(self):
+        records = self.records()
+        match.add_seoul(records, [seoul_row("하나", "가상로", "1", x="0", y="0")])
+        self.assertIsNone(records[0]["lat"])
+
+    def test_enrich(self):
+        records = self.records()
+        match.add_seoul(records, [seoul_row("하나", "가상로", "1")])
+        base = {"type": "apt", "dong": "가상동", "lat": None, "lng": None, "parking": None, "school": None}
+        with tempfile.TemporaryDirectory() as folder:
+            os.makedirs(f"{folder}/complexes")
+            path = f"{folder}/complexes/11590.json"
+            with open(path, "w") as file:
+                json.dump({"complexes": [
+                    {**base, "name": "하나", "jibun": "1", "built": 2003},
+                    {**base, "name": "딴집", "jibun": "1", "built": 1990},
+                ]}, file)
+            with open(f"{folder}/regions.json", "w") as file:
+                json.dump({"regions": [{"code": "11590", "center": None}]}, file)
+            enrich.enrich(folder, records, log=lambda *_: None)
+            with open(path) as file:
+                first, second = json.load(file)["complexes"]
+            with open(f"{folder}/regions.json") as file:
+                self.assertEqual(json.load(file)["regions"][0]["center"], [37.5, 126.95])
+        self.assertEqual(first["parking"]["total"], 120)
+        self.assertIsNone(second["parking"])
+
+
+class Api(unittest.TestCase):
+    def test_kapt(self):
+        records = [{"kapt": "A1", "units": 100, "parking": None, "names": []},
+                   {"kapt": "A2", "units": 100, "parking": None, "names": []}]
+        cache = {"A1": {"kaptdPcnt": "20", "kaptdPcntu": "90"}, "A2": {"kaptdPcnt": "0", "kaptdPcntu": None}}
+        api.apply_kapt(records, cache)
+        self.assertEqual(records[0]["parking"], {
+            "total": 110, "above": 20, "below": 90, "units": 100, "source": "K-apt"})
+        self.assertIsNone(records[1]["parking"])
+
+    def test_register(self):
+        record = {"bjd": "1168010100", "jibun": "산12-3", "units": 20, "parking": None}
+        self.assertEqual(api.lot_params(record), {
+            "sigunguCd": "11680", "bjdongCd": "10100", "platGbCd": "1", "bun": "0012", "ji": "0003"})
+        title = [{"indrAutoUtcnt": 8, "oudrAutoUtcnt": 2, "indrMechUtcnt": 0, "oudrMechUtcnt": ""},
+                 {"indrAutoUtcnt": 5}]
+        self.assertEqual(api.register_spaces([], title), 15)
+        self.assertEqual(api.register_spaces([{"totPkngCnt": 40}], title), 40)
+        self.assertIsNone(api.register_spaces([], [{"indrAutoUtcnt": 0}]))
+
+
+if __name__ == "__main__":
+    unittest.main()

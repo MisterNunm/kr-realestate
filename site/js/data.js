@@ -1,0 +1,69 @@
+// Reads the static files described in docs/PLAN.md section 6.
+const BASE = 'data/';
+const cache = new Map();
+let version = '';
+
+export class MissingFile extends Error {}
+
+async function get(path) {
+  if (!cache.has(path)) {
+    const load = fetch(`${BASE}${path}${version}`).then((res) => {
+      if (res.status === 404) throw new MissingFile(path);
+      if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+      return res.json();
+    });
+    cache.set(path, load);
+    load.catch(() => cache.delete(path)); // allow a retry
+  }
+  return cache.get(path);
+}
+
+export async function loadIndex() {
+  const res = await fetch(`${BASE}meta.json`, { cache: 'no-cache' });
+  if (res.status === 404) throw new MissingFile('meta.json');
+  if (!res.ok) throw new Error(`meta.json: HTTP ${res.status}`);
+  const meta = await res.json();
+  // Building indexes are positions, so files from two builds must never mix.
+  version = `?v=${encodeURIComponent(meta.built_at)}`;
+  const { regions } = await get('regions.json');
+  return { meta, regions };
+}
+
+export const loadComplexes = async (code) => (await get(`complexes/${code}.json`)).complexes;
+
+export const loadRail = () => get('commute/rail.json');
+
+export async function loadSummary(type) {
+  const { cols, rows } = await get(`summary/${type}.json`);
+  return rows.map((r) => Object.fromEntries(cols.map((c, i) => [c, r[i]])));
+}
+
+/** Every deal of one building, newest first. Throws if a year that should exist fails to load. */
+export async function loadDeals(coverage, type, code, buildingIndex) {
+  const from = +coverage.from.slice(0, 4);
+  const to = +coverage.to.slice(0, 4);
+  const jobs = [];
+  for (let year = from; year <= to; year++) {
+    for (const kind of ['trade', 'rent']) {
+      jobs.push(
+        get(`deals/${type}/${kind}/${code}/${year}.json`).then((f) => pickDeals(f, kind, year, buildingIndex)),
+      );
+    }
+  }
+  const deals = (await Promise.all(jobs)).flat();
+  return deals.sort((a, b) => b.year - a.year || b.day - a.day);
+}
+
+export function pickDeals(f, kind, year, buildingIndex) {
+  const out = [];
+  for (let i = 0; i < f.b.length; i++) {
+    if (f.b[i] !== buildingIndex) continue;
+    const rent = kind === 'rent' ? f.r[i] : 0;
+    out.push({
+      deal: kind === 'trade' ? 'trade' : rent > 0 ? 'wolse' : 'jeonse',
+      a: f.a[i], year, day: f.d[i], floor: f.f[i], price: f.p[i], rent,
+      cancelled: !!(f.x[i] & 1), direct: !!(f.x[i] & 2), renewal: !!(f.x[i] & 4),
+    });
+  }
+  return out;
+}

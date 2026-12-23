@@ -1,0 +1,100 @@
+import { perUnit } from './format.js';
+
+export const DEFAULTS = {
+  type: 'apt', deal: 'trade', sido: '', region: '', dong: '', q: '',
+  min: '', max: '', rentMax: '', area: '', built: '', parking: '', dest: '', mins: '', sort: 'recent',
+};
+
+// 전용면적 bands in ㎡: [from, below)
+export const AREAS = {
+  s: [0, 60, '60㎡ 미만'],
+  m: [60, 85.01, '60~85㎡'],
+  l: [85.01, 135.01, '85~135㎡'],
+  xl: [135.01, Infinity, '135㎡ 초과'],
+};
+
+export const KEY_STATIONS = ['삼성역', '강남역', '종각역'];
+
+/** Quickest walk + rail to a station, or null when it cannot be worked out. */
+export function commuteTo(c, rail, dest) {
+  if (!rail || !c.commute?.stations) return null;
+  let best = null;
+  for (const [from, walk] of c.commute.stations) {
+    const ride = from === dest ? 0 : rail.minutes[from]?.[dest];
+    if (ride == null) continue;
+    if (!best || walk + ride < best.total) best = { total: walk + ride, walk, ride, from };
+  }
+  return best;
+}
+
+export const lastPrice = (row, deal) => (deal === 'wolse' ? row.wolse_last_dep : row[`${deal}_last`]);
+export const lastDate = (row, deal) => row[`${deal}_last_date`];
+
+/**
+ * Returns one entry per building, holding the areas that match.
+ * A building with an unknown value never passes a filter on that value.
+ */
+export function search(rows, complexesByRegion, f, rail = null) {
+  const dest = rail && f.dest ? rail.stations.findIndex((s) => s.name === f.dest) : -1;
+  const band = AREAS[f.area];
+  const min = f.min === '' ? null : f.min * 10000;
+  const max = f.max === '' ? null : f.max * 10000;
+  const q = f.q.replace(/\s/g, '').toLowerCase();
+  const found = new Map();
+
+  for (const row of rows) {
+    if (f.region && row.region !== f.region) continue;
+    const c = complexesByRegion.get(row.region)?.[row.b];
+    if (!c) continue;
+    const price = lastPrice(row, f.deal);
+    if (price == null) continue;
+    if (min != null && price < min) continue;
+    if (max != null && price > max) continue;
+    if (f.deal === 'wolse' && f.rentMax !== '' && row.wolse_last_rent > +f.rentMax) continue;
+    const m2 = c.areas[row.a];
+    if (band && !(m2 >= band[0] && m2 < band[1])) continue;
+    if (f.dong && c.dong !== f.dong) continue;
+    if (q && !`${c.name}${c.dong}`.replace(/\s/g, '').toLowerCase().includes(q)) continue;
+    if (f.built && !(c.built >= +f.built)) continue;
+    if (f.parking && !(perUnit(c.parking) >= +f.parking)) continue;
+    if (f.dest && f.mins) {
+      const trip = commuteTo(c, rail, dest);
+      if (!trip || trip.total > +f.mins) continue;
+    }
+
+    const key = `${row.region}/${row.b}`;
+    let hit = found.get(key);
+    if (!hit) found.set(key, (hit = { key, region: row.region, b: row.b, c, rows: [] }));
+    hit.rows.push({ ...row, m2, price, date: lastDate(row, f.deal) });
+  }
+
+  const hits = [...found.values()];
+  for (const hit of hits) {
+    hit.rows.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.m2 - b.m2));
+    hit.top = hit.rows[0];
+  }
+  return hits.sort(SORTS[f.sort] ?? SORTS.recent);
+}
+
+const tie = (a, b) => a.c.name.localeCompare(b.c.name, 'ko');
+export const SORTS = {
+  recent: (a, b) => b.top.date.localeCompare(a.top.date) || tie(a, b),
+  low: (a, b) => a.top.price - b.top.price || tie(a, b),
+  high: (a, b) => b.top.price - a.top.price || tie(a, b),
+  built: (a, b) => (b.c.built ?? 0) - (a.c.built ?? 0) || tie(a, b),
+};
+
+export function toHash(f, open) {
+  const p = new URLSearchParams();
+  for (const k of Object.keys(DEFAULTS)) if (f[k] !== DEFAULTS[k]) p.set(k, f[k]);
+  if (open) p.set('id', open);
+  return p.toString();
+}
+
+export function fromHash(hash) {
+  const p = new URLSearchParams(hash.replace(/^#/, ''));
+  const f = { ...DEFAULTS };
+  for (const k of Object.keys(DEFAULTS)) if (p.has(k)) f[k] = p.get(k);
+  for (const k of ['min', 'max', 'rentMax', 'built', 'parking', 'mins']) if (f[k] !== '' && !(+f[k] >= 0)) f[k] = '';
+  return { f, open: p.get('id') };
+}

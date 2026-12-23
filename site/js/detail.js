@@ -1,0 +1,160 @@
+import { $, h } from './dom.js';
+import { loadDeals, loadRail } from './data.js';
+import { commuteTo, KEY_STATIONS } from './filter.js';
+import { priceChart } from './chart.js';
+import { area, areaShort, count, DEAL_NAMES, isoDate, money, NONE, parking, TYPE_NAMES } from './format.js';
+
+const PAGE = 50;
+const dialog = $('detail');
+let current = 0;
+
+const fact = (label, value) => [h('dt', {}, label), h('dd', { class: value ? null : 'none' }, value || NONE)];
+const link = (label, href) => h('a', { href, target: '_blank', rel: 'noopener' }, label);
+const naver = (q) => `https://search.naver.com/search.naver?query=${encodeURIComponent(q)}`;
+const kakao = (path) => `https://map.kakao.com/link/${path}`;
+
+export function setupDetail(onClose) {
+  dialog.addEventListener('close', () => { current++; onClose(); });
+  dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+}
+
+export async function openDetail({ c, b, region, type, coverage, deal, areaIndex, dest }) {
+  const id = ++current;
+  const address = `${region.sido} ${region.name} ${c.dong} ${c.jibun ?? ''}`.trim();
+  const commuteBox = h('div', {}, h('p', { class: 'none' }, NONE));
+  const deals = h('div', {}, h('p', { class: 'empty' }, '거래를 불러오는 중'));
+
+  dialog.replaceChildren(
+    h('div', { class: 'd-head' },
+      h('div', {}, h('h2', { id: 'd-name' }, c.name), h('p', { class: 'sub' }, `${TYPE_NAMES[type]} / ${address}`)),
+      h('button', { type: 'button', onclick: () => dialog.close() }, '닫기')),
+    h('div', { class: 'd-body' },
+      h('dl', { class: 'facts' },
+        fact('준공', c.built && `${c.built}년`),
+        fact('세대수', c.parking?.units && `${count(c.parking.units)}세대`),
+        fact('주차', parking(c.parking)),
+        fact('배정 초등학교', c.school?.names?.length && `${c.school.names.join(', ')}${c.school.basis ? ` (${c.school.basis})` : ''}`),
+        fact('면적', c.areas.map((m2, i) => area(m2, c.supply?.[i])).join(' / '))),
+      h('h3', {}, '실거래가'), deals,
+      h('h3', {}, '대중교통'), commuteBox,
+      h('h3', {}, '도로와 운전 시간'), roads(c.road),
+      h('h3', {}, '바깥에서 보기'), links(c, address),
+      h('p', { class: 'sub' }, '호가와 리뷰는 이 페이지에 모으지 않고 검색으로 연결합니다.')));
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+
+  if (c.commute?.stations?.length) {
+    commuteBox.replaceChildren(h('p', { class: 'none' }, '불러오는 중'));
+    loadRail().then((rail) => commute(c, rail, dest),
+      () => h('p', { class: 'none' }, '통근 자료를 불러오지 못했습니다.')).then((el) => commuteBox.replaceChildren(el));
+  }
+  const load = async () => {
+    try {
+      const all = await loadDeals(coverage, type, region.code, b);
+      if (id === current) deals.replaceChildren(dealView(all, c, coverage, deal, areaIndex, deals));
+    } catch {
+      if (id === current) deals.replaceChildren(h('p', { class: 'empty' }, '거래 자료를 불러오지 못했습니다. ', h('button', { type: 'button', onclick: load }, '다시 시도')));
+    }
+  };
+  await load();
+}
+
+function dealView(all, c, coverage, deal, areaIndex, host) {
+  if (!all.length) return h('p', { class: 'empty' }, '수집 기간 안에 거래가 없습니다.');
+  const n = c.areas.map((_, i) => all.filter((d) => d.a === i).length);
+  const select = h('select', { onchange: draw }, c.areas.map((m2, i) => n[i] > 0 && h('option', { value: i }, `${area(m2, c.supply?.[i])} - ${count(n[i])}건`)));
+  if (n[areaIndex]) select.value = areaIndex;
+  const mode = h('select', { onchange: draw }, h('option', { value: 'sale' }, '매매와 전세'), h('option', { value: 'wolse' }, '월세'));
+  if (deal === 'wolse') mode.value = 'wolse';
+  const renewals = h('input', { type: 'checkbox', onchange: draw });
+  const chart = h('div');
+  const table = h('div');
+
+  function draw() {
+    const kinds = mode.value === 'wolse' ? ['wolse'] : ['trade', 'jeonse'];
+    const shown = all.filter((d) => d.a === +select.value && kinds.includes(d.deal) && !(renewals.checked && d.renewal));
+    chart.replaceChildren(priceChart(shown, kinds, coverage, (host.clientWidth || dialog.clientWidth - 48)));
+    table.replaceChildren(dealTable(shown, c));
+  }
+  draw();
+  return h('div', {}, h('div', { class: 'controls' },
+    h('label', {}, '면적', select), h('label', {}, '거래 유형', mode),
+    h('label', { class: 'check' }, renewals, '갱신 계약 제외')), chart, table);
+}
+
+function dealTable(deals, c) {
+  if (!deals.length) return h('span');
+  const body = h('tbody');
+  const more = h('button', { type: 'button', onclick: add }, '더 보기');
+  let at = 0;
+  function add() {
+    for (const d of deals.slice(at, at + PAGE)) {
+      const notes = [d.cancelled && '해제', d.renewal && '갱신', d.direct && '직거래'].filter(Boolean).join(', ');
+      body.append(h('tr', { class: d.cancelled ? 'cancelled' : null },
+        h('td', {}, isoDate(d.year, d.day)), h('td', {}, DEAL_NAMES[d.deal]),
+        h('td', { class: 'n' }, d.deal === 'wolse' ? `${money(d.price)} / ${count(d.rent)}만` : money(d.price)),
+        h('td', { class: 'n' }, d.floor == null ? '-' : `${d.floor}층`),
+        h('td', { class: 'n' }, areaShort(c.areas[d.a])), h('td', {}, notes)));
+    }
+    at += PAGE;
+    more.hidden = at >= deals.length;
+  }
+  add();
+  return h('div', {}, h('div', { class: 'tablewrap' }, h('table', {},
+    h('thead', {}, h('tr', {}, h('th', {}, '계약일'), h('th', {}, '유형'), h('th', { class: 'n' }, '금액'), h('th', { class: 'n' }, '층'), h('th', { class: 'n' }, '전용'), h('th', {}, '비고'))), body)), more);
+}
+
+function commute(c, rail, dest) {
+  const near = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '가까운 역'), h('th', { class: 'n' }, '도보'), h('th', {}, '노선과 배차 간격'))),
+    h('tbody', {}, c.commute.stations.map(([i, walk]) => h('tr', {}, h('td', {}, rail.stations[i].name), h('td', { class: 'n' }, `${walk}분`),
+      h('td', {}, rail.stations[i].lines.map(headway).join(' / '))))));
+  const out = h('tbody');
+  const names = [...new Set([...KEY_STATIONS, dest].filter(Boolean))];
+  const add = (name) => {
+    const to = rail.stations.findIndex((x) => x.name === name);
+    const trip = to < 0 ? null : commuteTo(c, rail, to);
+    out.append(h('tr', {}, h('td', {}, name), h('td', { class: 'n' }, trip ? `${trip.total}분` : NONE),
+      h('td', {}, trip ? `${rail.stations[trip.from].name}까지 도보 ${trip.walk}분, 열차 ${trip.ride}분 (대기 포함)` : '')));
+  };
+  names.forEach(add);
+  const input = h('input', { list: 'stations', placeholder: '다른 역 이름', 'aria-label': '다른 도착역' });
+  const form = h('form', { class: 'controls', onsubmit: (e) => {
+    e.preventDefault();
+    const name = input.value.trim();
+    if (name && !names.includes(name)) { names.push(name); add(name); }
+    input.value = '';
+  } }, input, h('button', {}, '도착역 추가'));
+  return h('div', {}, h('div', { class: 'tablewrap' }, near), h('br'),
+    h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '도착역'), h('th', { class: 'n' }, '평일 아침 소요'), h('th', {}, '경로'))), out)),
+    h('br'), form, rail.basis && h('p', { class: 'sub' }, rail.basis));
+}
+
+function headway(l) {
+  const t = [l.peak != null && `출퇴근 ${l.peak}분`, l.offpeak != null && `평시 ${l.offpeak}분`].filter(Boolean);
+  return t.length ? `${l.name} (${t.join(', ')})` : l.name;
+}
+
+function roads(road) {
+  const near = road?.near ?? [];
+  const drive = road?.drive ?? [];
+  if (!near.length && !drive.length) return h('p', { class: 'none' }, NONE);
+  const mins = (v) => (v == null ? '-' : `${v}분`);
+  return h('div', {},
+    near.length > 0 && h('p', {}, near.map((r) => `${r.name} ${count(r.m)}m`).join(' / ')),
+    drive.length > 0 && h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '도착지'), h('th', { class: 'n' }, '출퇴근'), h('th', { class: 'n' }, '평시'))),
+      h('tbody', {}, drive.map((d) => h('tr', {}, h('td', {}, d.to), h('td', { class: 'n' }, mins(d.peak)), h('td', { class: 'n' }, mins(d.offpeak))))))),
+    road.basis && h('p', { class: 'sub' }, road.basis));
+}
+
+// 호가 and reviews are linked, never copied: see docs/PLAN.md phase 4.
+function links(c, address) {
+  const q = `${c.dong} ${c.name}`;
+  const hasPoint = c.lat != null && c.lng != null;
+  const place = `${encodeURIComponent(c.name.replaceAll(',', ' '))},${c.lat},${c.lng}`;
+  return h('div', { class: 'links' },
+    link('네이버에서 매물 찾기', naver(`${q} 매물`)),
+    link('네이버에서 호갱노노 리뷰 찾기', naver(`호갱노노 ${q}`)),
+    link('네이버에서 후기 찾기', naver(`${q} 후기`)),
+    link('카카오맵', kakao(hasPoint ? `map/${place}` : `search/${encodeURIComponent(address)}`)),
+    hasPoint && link('카카오맵 길찾기', kakao(`to/${place}`)));
+}

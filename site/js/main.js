@@ -1,0 +1,216 @@
+import { $, h } from './dom.js';
+import { loadComplexes, loadIndex, loadRail, loadSummary, MissingFile } from './data.js';
+import { AREAS, DEFAULTS, fromHash, KEY_STATIONS, search, toHash } from './filter.js';
+import { areaShort, count, money, TYPE_NAMES } from './format.js';
+import { createMap } from './map.js';
+import { openDetail, setupDetail } from './detail.js';
+
+const PAGE = 60;
+const form = $('filters');
+const field = form.elements;
+const sort = $('sort');
+const complexes = new Map(); // 시군구 code -> buildings
+let meta, regions, state, open, hits = [], limit = PAGE, map, summary = [], rail = null, run = 0, focused = '';
+
+const covered = () => regions.filter((r) => meta.coverage[state.type]?.[r.code]);
+const inScope = () => covered().filter((r) => (!state.sido || r.sido === state.sido) && (!state.region || r.code === state.region));
+
+function options(select, items, all, value) {
+  select.replaceChildren(...(all ? [h('option', { value: '' }, all)] : []), ...items.map(([v, label]) => h('option', { value: v }, label)));
+  select.value = value;
+  if (select.selectedIndex < 0) select.selectedIndex = 0;
+  return select.value;
+}
+
+/** Fills the dependent selects and drops choices that no longer exist. */
+function syncForm() {
+  const types = Object.keys(TYPE_NAMES).filter((t) => Object.keys(meta.coverage[t] ?? {}).length);
+  state.type = options(field.type, types.map((t) => [t, TYPE_NAMES[t]]), null, state.type);
+  const sidos = [...new Set(covered().map((r) => r.sido))];
+  state.sido = options(field.sido, sidos.map((x) => [x, x]), '전체', state.sido);
+  const inSido = covered().filter((r) => !state.sido || r.sido === state.sido).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  state.region = options(field.region, inSido.map((r) => [r.code, r.name]), '전체', state.region);
+  const dongs = [...new Set((complexes.get(state.region) ?? []).map((c) => c.dong))].sort((a, b) => a.localeCompare(b, 'ko'));
+  // Until the 구 has loaded, keep a 동 that came from a shared link.
+  if (state.region && !complexes.has(state.region) && state.dong) dongs.push(state.dong);
+  state.dong = options(field.dong, dongs.map((x) => [x, x]), state.region ? '전체' : '구 먼저 선택', state.dong);
+  field.dong.disabled = !state.region;
+  field.area.value = state.area || '';
+  for (const k of ['deal', 'q', 'min', 'max', 'rentMax', 'area', 'built', 'parking', 'dest', 'mins']) field[k].value = state[k];
+  sort.value = state.sort;
+  $('f-rent').hidden = state.deal !== 'wolse';
+  $('price-label').textContent = state.deal === 'trade' ? '최근 거래가 (억원)' : '최근 보증금 (억원)';
+}
+
+async function pool(items, size, job) {
+  const queue = [...items];
+  await Promise.all(Array.from({ length: size }, async () => { while (queue.length) await job(queue.shift()); }));
+}
+
+async function refresh() {
+  const id = ++run;
+  syncForm();
+  const scope = inScope();
+  try {
+    const todo = scope.filter((r) => !complexes.has(r.code));
+    if (todo.length) $('status').textContent = '불러오는 중';
+    const [rows] = await Promise.all([
+      loadSummary(state.type),
+      pool(todo, 8, async (r) => complexes.set(r.code, await loadComplexes(r.code))),
+    ]);
+    if (id !== run) return;
+    summary = rows;
+  } catch {
+    if (id === run) fail('자료를 불러오지 못했습니다. ', true);
+    return;
+  }
+  syncForm();
+  await syncAvailability(scope);
+  if (id !== run) return;
+  const visible = new Map(scope.map((r) => [r.code, complexes.get(r.code)]));
+  hits = search(summary, visible, state, rail);
+  limit = PAGE;
+  draw();
+  saveHash();
+}
+
+/** A filter stays off until the data behind it exists, so it can never silently hide everything. */
+async function syncAvailability(scope) {
+  const all = scope.flatMap((r) => complexes.get(r.code));
+  const hasParking = all.some((c) => c.parking?.total != null && c.parking.units > 0);
+  const hasCommute = all.some((c) => c.commute?.stations?.length);
+  if (hasCommute && !rail) {
+    rail = await loadRail().catch(() => null);
+    if (rail) {
+      const rest = rail.stations.map((s) => s.name).filter((n) => !KEY_STATIONS.includes(n)).sort((a, b) => a.localeCompare(b, 'ko'));
+      $('stations').replaceChildren(...[...KEY_STATIONS, ...rest].map((n) => h('option', { value: n })));
+    }
+  }
+  const commuteReady = hasCommute && !!rail;
+  field.parking.disabled = !hasParking;
+  field.dest.disabled = field.mins.disabled = !commuteReady;
+  if (!hasParking) field.parking.value = state.parking = '';
+  if (!commuteReady) { field.dest.value = state.dest = ''; field.mins.value = state.mins = ''; }
+  const waiting = [!hasParking && '주차', !commuteReady && '통근 시간'].filter(Boolean);
+  const notes = [];
+  if (waiting.length) notes.push(`${waiting.join(', ')} 자료는 아직 준비 중이라 필터를 쓸 수 없습니다.`);
+  if (commuteReady && state.dest && !rail.stations.some((s) => s.name === state.dest)) notes.push(`"${state.dest}" 역을 찾을 수 없습니다. 목록에서 골라 주세요.`);
+  else if (commuteReady && !!state.dest !== !!state.mins) notes.push('통근 필터는 도착역과 시간을 모두 골라야 적용됩니다.');
+  $('pending').textContent = notes.join(' ');
+  $('pending').hidden = !notes.length;
+}
+
+function item(x) {
+  const t = x.top;
+  const price = state.deal === 'wolse' ? `${money(t.price)} / ${count(t.wolse_last_rent)}만` : money(t.price);
+  const region = regions.find((r) => r.code === x.region);
+  const others = x.rows.length > 1 ? ` 외 ${x.rows.length - 1}개 면적` : '';
+  return h('li', {}, h('button', { type: 'button', onclick: () => show(x.key, t.a), onmouseenter: () => map?.highlight(x.key, true), onmouseleave: () => map?.highlight(x.key, false) },
+    h('span', { class: 'name' }, x.c.name), h('span', { class: 'price' }, price),
+    h('span', { class: 'sub' }, [`${region.name} ${x.c.dong}`, x.c.built && `${x.c.built}년`].filter(Boolean).join(' / ')),
+    h('span', { class: 'sub' }, `전용 ${areaShort(t.m2)}${others}, ${t.date}`)));
+}
+
+function draw() {
+  $('status').textContent = `${count(hits.length)}개 단지`;
+  $('list').replaceChildren(...(hits.length ? hits.slice(0, limit).map(item) : [h('li', { class: 'empty' }, '조건에 맞는 단지가 없습니다. 조건을 줄여 보세요.')]));
+  $('more').hidden = hits.length <= limit;
+  // Without coordinates a map has nothing to say, so the list takes the full width.
+  const placed = inScope().some((r) => complexes.get(r.code).some((c) => c.lat != null));
+  $('main').classList.toggle('with-map', placed);
+  $('mapwrap').hidden = $('view').hidden = !placed;
+  if (!placed) return $('main').classList.remove('show-map');
+  map ??= createMap($('map'), $('map-note'), {
+    onOpen: (key) => show(key),
+    onRegion: (code) => { map.focusRegion(regions.find((r) => r.code === code)); },
+  });
+  map.resize();
+  map.update(hits, inScope(), state.deal);
+  if (state.region && state.region !== focused) map.focusRegion(regions.find((r) => r.code === state.region));
+  focused = state.region;
+}
+
+function saveHash() {
+  history.replaceState(null, '', `#${toHash(state, open)}`);
+}
+
+async function show(key, areaIndex) {
+  const [code, b] = key.split('/');
+  const region = regions.find((r) => r.code === code);
+  const coverage = meta.coverage[state.type]?.[code];
+  if (!region || !coverage) return;
+  let c;
+  try {
+    if (!complexes.has(code)) complexes.set(code, await loadComplexes(code));
+    c = complexes.get(code)[b];
+  } catch { return fail('단지 자료를 불러오지 못했습니다. ', true); }
+  if (!c) return;
+  // Positions change between builds, so links carry the building's own id.
+  open = `${code}/${c.id}`;
+  saveHash();
+  const top = hits.find((x) => x.key === key)?.top;
+  openDetail({ c, b: +b, region, type: state.type, coverage, deal: state.deal, areaIndex: areaIndex ?? top?.a ?? 0, dest: state.dest });
+}
+
+async function showLinked(link) {
+  const at = link.indexOf('/');
+  const code = link.slice(0, at);
+  if (!meta.coverage[state.type]?.[code]) return;
+  if (!complexes.has(code)) complexes.set(code, await loadComplexes(code));
+  const b = complexes.get(code).findIndex((c) => c.id === link.slice(at + 1));
+  if (b >= 0) show(`${code}/${b}`);
+}
+
+function fail(text, retry) {
+  $('status').textContent = text;
+  if (retry) $('status').append(h('button', { type: 'button', onclick: refresh }, '다시 시도'));
+}
+
+function readForm() {
+  const before = state;
+  state = { ...state };
+  for (const k of Object.keys(DEFAULTS)) if (field[k]) state[k] = field[k].value.trim();
+  if (state.sido !== before.sido) state.region = '';
+  if (state.region !== before.region) state.dong = '';
+}
+
+let timer;
+form.addEventListener('input', (e) => {
+  clearTimeout(timer);
+  timer = setTimeout(() => { readForm(); refresh(); }, e.target.matches('input:not([type=radio])') ? 250 : 0);
+});
+form.addEventListener('submit', (e) => { e.preventDefault(); readForm(); refresh(); });
+form.addEventListener('reset', (e) => { e.preventDefault(); clearTimeout(timer); state = { ...DEFAULTS }; refresh(); });
+sort.addEventListener('change', () => { state.sort = sort.value; refresh(); });
+$('more').addEventListener('click', () => { limit += PAGE; draw(); });
+$('view').addEventListener('click', () => {
+  const on = $('main').classList.toggle('show-map');
+  $('view').textContent = on ? '목록 보기' : '지도 보기';
+  map?.resize();
+});
+setupDetail(() => { open = null; saveHash(); });
+
+// Only a link pasted into this tab gets here, because saveHash never fires this event.
+addEventListener('hashchange', () => location.reload());
+
+async function start() {
+  try {
+    ({ meta, regions } = await loadIndex());
+  } catch (e) {
+    return fail(e instanceof MissingFile ? '아직 수집된 실거래가 자료가 없습니다.' : '자료를 불러오지 못했습니다. 잠시 뒤 새로 고쳐 주세요.');
+  }
+  $('fixture').hidden = !meta.fixture;
+  const all = Object.values(meta.coverage).flatMap((x) => Object.values(x));
+  if (!all.length) return fail('아직 수집된 실거래가 자료가 없습니다.');
+  const from = all.map((x) => x.from).sort()[0];
+  const to = all.map((x) => x.to).sort().at(-1);
+  const deals = all.reduce((n, x) => n + x.trade + x.rent, 0);
+  $('coverage').textContent = `${from} ~ ${to} / 거래 ${count(deals)}건 / 갱신 ${new Date(meta.built_at).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}`;
+  const parsed = fromHash(location.hash);
+  state = parsed.f;
+  options(field.area, Object.entries(AREAS).map(([k, v]) => [k, v[2]]), '전체', state.area);
+  form.hidden = false;
+  await refresh();
+  if (parsed.open) showLinked(parsed.open).catch(() => fail('단지 자료를 불러오지 못했습니다. ', true));
+}
+start();
