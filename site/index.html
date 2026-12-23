@@ -77,10 +77,18 @@
       <p id="b-note" class="wide sub" hidden></p>
       <label>가구<select name="home"><option value="family">부부 또는 가족</option><option value="alone30">혼자, 30세 이상</option><option value="alone">혼자, 30세 미만</option></select></label>
       <label>자녀<select name="kids"><option value="0">없음</option><option value="1">1명</option><option value="2">2명 이상</option></select></label>
-      <label class="check wide"><input type="checkbox" name="newlywed">신혼 (혼인 7년 이내 또는 3개월 안에 결혼)</label>
+      <fieldset class="wide b-perks"><legend>해당하는 것 (혜택)</legend>
+        <div class="perk"><label class="check"><input type="checkbox" name="first">생애최초 (평생 처음 집을 사는 사람)</label><button type="button" class="info" aria-expanded="false" aria-label="생애최초 설명">i</button>
+          <p class="sub" hidden>규제지역에서도 은행 LTV가 70%입니다 (무주택 40%). 6개월 안에 전입해야 합니다. 디딤돌은 소득 기준이 7천만, 최고 한도가 2.4억으로 올라가고, 신혼과 함께 해당하면 금리가 0.3%p 낮아집니다.</p></div>
+        <div class="perk"><label class="check"><input type="checkbox" name="modest">서민·실수요자 (무주택 세대주)</label><button type="button" class="info" aria-expanded="false" aria-label="서민·실수요자 설명">i</button>
+          <p class="sub" hidden>규제지역 은행 LTV가 60%입니다 (무주택 40%). 부부 합산 연소득 9천만원 이하, 집값 9억 이하일 때만 적용되고, 넘으면 40%로 계산합니다. 생애최초도 고르면 70%를 씁니다.</p></div>
+        <div class="perk"><label class="check"><input type="checkbox" name="newlywed">신혼부부 (혼인 7년 이내 또는 3개월 안에 결혼)</label><button type="button" class="info" aria-expanded="false" aria-label="신혼부부 설명">i</button>
+          <p class="sub" hidden>은행 대출의 LTV는 높아지지 않습니다. 디딤돌에서 소득 기준이 8,500만, 최고 한도가 3.2억, 집값 한도가 6억으로 올라가고, 한 사람 소득이 6,000만 이하면 혼자 신청할 수 있습니다.</p></div>
+      </fieldset>
       <label class="check wide"><input type="checkbox" name="birth">최근 2년 안에 출산</label>
-      <label>가진 현금 (억원)<input name="cash" type="number" inputmode="decimal" min="0" step="any" placeholder="예: 5"></label>
-      <label>이사비, 수리비 등 (억원)<input name="costs" type="number" inputmode="decimal" min="0" step="any" placeholder="0"></label>
+      <label>가진 현금 (만원)<input name="cash" type="number" inputmode="numeric" min="0" step="any" placeholder="예: 50000"></label>
+      <label>이사비 (만원)<input name="costs" type="number" inputmode="numeric" min="0" step="any" placeholder="예: 300"></label>
+      <label>수리비 (만원)<input name="repair" type="number" inputmode="numeric" min="0" step="any" placeholder="예: 700"></label>
       <label>연소득, 세전 부부 합산 (만원)<input name="income" type="number" inputmode="numeric" min="0" step="any" placeholder="예: 8000"></label>
       <label>그중 신청하는 사람 (만원)<input name="single" type="number" inputmode="numeric" min="0" step="any" placeholder="디딤돌 확인용"></label>
       <label>다른 대출의 1년 원리금 (만원)<input name="debts" type="number" inputmode="numeric" min="0" step="any" placeholder="0"></label>
@@ -101,13 +109,14 @@
       <h2 id="b-head">살 수 있는 최고 집값</h2>
       <p id="b-empty" class="empty">가진 현금과 연소득을 넣으면 대출 규제, 세금, 중개보수를 모두 따져 살 수 있는 최고 집값을 계산합니다.</p>
       <div id="b-result" class="b-result" hidden>
+        <button type="button" id="b-didim-box" class="b-badge" aria-haspopup="dialog"></button>
+        <dialog id="b-didim-dlg" class="b-dlg"></dialog>
         <table id="b-table" class="tops"></table>
         <div id="b-side" class="b-view" role="group" aria-label="아래 계산에 쓸 지역"><button type="button" data-side="yes">규제지역으로 계산</button><button type="button" data-side="no">그 외 수도권으로 계산</button></div>
         <section id="b-verdict" aria-live="polite"></section>
         <section id="b-rules"></section>
         <details id="b-dsr"></details>
-        <section id="b-didim"></section>
-      </div>
+              </div>
       <p class="sub">참고용 계산입니다. 실제 한도와 금리는 은행 심사로 정해집니다. 은행의 아파트 구입 대출, 원리금균등 상환 기준입니다. 은행 대출에는 방공제를 넣지 않았고, 보금자리론은 계산하지 않습니다. 은행은 실거래가가 아닌 시세로 LTV를 따집니다. 단지를 고르지 않으면 전용 85㎡ 이하로 보고, 디딤돌 방공제는 서울 5,500만, 그 외 4,800만으로 계산합니다. 채권 할인료와 등기 비용은 들어 있지 않습니다.</p>
       <details class="sub"><summary>규정 출처 (2026-12-23 확인)</summary>
         <ul id="b-sources"></ul>

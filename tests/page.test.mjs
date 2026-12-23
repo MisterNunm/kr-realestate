@@ -314,7 +314,7 @@ test('디딤돌: 방공제, DTI and the price limit', () => {
 test('예산 검토: homes within reach depend on place and size, and nothing is hidden before a budget is given', () => {
   assert.ok(isRegulated({ sido: '서울', name: '중구' }) && isRegulated({ sido: '경기', name: '용인시 기흥구' }));
   assert.ok(!isRegulated({ sido: '경기', name: '용인시 처인구' }) && !isRegulated({ sido: '인천', name: '연수구' }));
-  const form = { buyer: 'none', home: 'family', kids: '0', newlywed: '', birth: '', cash: '3', costs: '0.1', assets: '', income: '20000', single: '', debts: '500', interest: '', type: 'variable', rate: '', years: '30', price: '' };
+  const form = { buyer: 'none', home: 'family', kids: '0', newlywed: '', birth: '', cash: '30000', costs: '600', repair: '400', assets: '', income: '20000', single: '', debts: '500', interest: '', type: 'variable', rate: '', years: '30', price: '' };
   assert.equal(readMoney({ ...form, cash: '' }), null);
   const p = readMoney(form);
   assert.deepEqual([p.cash, p.moving, p.assets, p.interest], [30000, 1000, null, 500]);
