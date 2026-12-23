@@ -149,7 +149,12 @@ footer { padding: 18px 20px 32px; border-top: 1px solid var(--line); font-size: 
   .filters select, .filters input { width: 100%; min-width: 0; font-size: 16px; }
   .filters .grow { max-width: none; grid-column: 1 / -1; }
   .filters:not(.open) .extra { display: none; }
-  .seg, .range { grid-column: 1 / -1; }
+  .seg, .range, .acts { grid-column: 1 / -1; }
+  .acts { display: grid; justify-items: center; gap: 2px; margin-top: 4px; }
+  .open-extra { width: 100%; height: 44px; border: 1px solid var(--green); background: var(--green); color: #fff; font-size: 15px; font-weight: 600; }
+  .open-extra::after { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 0 3px 10px; border: solid; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  .open-extra[aria-expanded=true]::after { margin-bottom: -2px; transform: rotate(-135deg); }
+  .acts [type=reset] { height: 32px; border: 0; font-size: 12px; font-weight: 400; color: var(--ink-2); text-decoration: underline; }
   .seg label { flex: 1; }
   .range > span:last-child { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; }
   .bar, .list button { padding-inline: 16px; }
