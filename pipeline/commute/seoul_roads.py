@@ -17,7 +17,8 @@ from .roads import Link
 
 FILES = {"road_lines.xlsx": ("OA-15060", "3"), "road_links.xlsx": ("OA-15061", "4"), "road_classes.xlsx": ("OA-15059", "7")}
 MAIN_CLASSES = {"도시고속도로", "주간선도로"}
-PEAK_HOURS = {"07", "08"}
+# The file averages all days, and 서울 is slower in the evening than in the morning.
+PEAK_HOURS = {"17", "18"}
 OFFPEAK_HOURS = {"10", "11", "12", "13", "14", "15"}
 
 
@@ -48,6 +49,16 @@ def read_speeds(path):
             speeds[link][hour] = float(speed)
             names[link] = name.strip()
     return speeds, names
+
+
+def hourly_average(speeds):
+    """{hour: mean km/h over links}, to check that the peak hours really are the slow ones."""
+    by_hour = defaultdict(list)
+    for hours in speeds.values():
+        for hour, speed in hours.items():
+            if speed > 0:
+                by_hour[hour].append(speed)
+    return {hour: round(mean(values), 1) for hour, values in sorted(by_hour.items())}
 
 
 def load(folder, speeds, names):

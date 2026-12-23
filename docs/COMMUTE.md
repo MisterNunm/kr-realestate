@@ -19,7 +19,7 @@ The `Build commute data` workflow runs monthly and keeps `commute-rail.json.gz` 
 - `peak` and `offpeak` on a line: minutes between trains in the busier direction, 07:00-09:00 and 10:00-16:00.
 - `commute.stations`: up to 4 stations within 2 km. Walking minutes are estimated as straight line x 1.3 at 4.8 km/h.
 - `road.near`: main roads (도시고속도로, 주간선도로) within 2 km, in a straight line.
-- `road.drive`: minutes at average taxi speed, peak 07:00-09:00 and off-peak 10:00-16:00. Not live traffic.
+- `road.drive`: minutes at average taxi speed, peak 17:00-19:00 and off-peak 10:00-16:00, towards the destination. The source averages all days of the week, so weekday rush hours are worse than shown. Not live traffic.
 
 ## Gaps
 

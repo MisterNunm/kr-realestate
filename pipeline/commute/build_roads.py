@@ -41,6 +41,7 @@ def main(folder, output):
     if not (folder / "speeds.csv.gz").exists():
         download_speeds(folder / "speeds.csv.gz")
     speeds, names = seoul_roads.read_speeds(folder / "speeds.csv.gz")
+    print(f"average km/h by hour: {seoul_roads.hourly_average(speeds)}")
     links, periods = seoul_roads.load(folder, speeds, names)
     known = sum(link.id in periods["peak"] and link.id in periods["offpeak"] for link in links)
     print(f"{len(links)} road links, {known} with speeds, {sum(l.main for l in links)} on main roads")
