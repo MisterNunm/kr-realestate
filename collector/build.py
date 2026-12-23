@@ -72,8 +72,8 @@ def to_deal(item, building):
 def identify(region, trades, rents):
     """Return one building id per row, for trades and for rents.
 
-    The rent API has no aptSeq, so rents are matched to trades by 동, 지번 and
-    name, then by 지번 and build year if only one building there fits.
+    A rent without aptSeq is matched to trades by 동, 지번 and name,
+    then by 지번 and build year if only one building there fits.
     """
     by_place = collections.defaultdict(collections.Counter)
     by_lot = collections.defaultdict(set)

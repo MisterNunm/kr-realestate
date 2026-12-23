@@ -31,6 +31,10 @@ class QuotaExceeded(ApiError):
     """The daily call limit of this API is used up."""
 
 
+class GaveUp(ApiError):
+    """One month kept failing. Other months may still work."""
+
+
 class Temporary(Exception):
     """Worth another try."""
 
@@ -71,7 +75,7 @@ def http_get(url):
     """Return (status, body). The URL holds the key, so it must never be logged."""
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with urllib.request.urlopen(request, timeout=30) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as error:
         return error.code, error.read()
@@ -108,7 +112,7 @@ class Client:
                 reason = str(error)
             except (OSError, http.client.HTTPException) as error:
                 reason = type(error).__name__
-        raise ApiError(f"{service} {region} {month}: gave up after {ATTEMPTS} tries ({reason})")
+        raise GaveUp(f"{service} {region} {month}: gave up after {ATTEMPTS} tries ({reason})")
 
     def month(self, kind, region, month):
         """Fetch every deal of one 시군구 and month, checked against totalCount."""
