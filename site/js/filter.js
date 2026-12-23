@@ -1,7 +1,7 @@
 import { perUnit } from './format.js';
 
 export const DEFAULTS = {
-  type: 'apt', deal: 'trade', sido: '', region: '', dong: '', q: '',
+  type: 'apt', deal: 'trade', sido: '서울', region: '', dong: '', q: '',
   min: '', max: '', rentMax: '', area: '', built: '', parking: '', dest: '', mins: '', sort: 'recent',
 };
 
