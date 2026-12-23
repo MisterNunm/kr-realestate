@@ -10,6 +10,26 @@ from shapely import STRtree
 from shapely.geometry import Point, shape
 
 
+def merge(found):
+    """One school entry from [(동 name, entry or None)] of all buildings of a 단지.
+
+    When the buildings are in different zones, `split` is true and `by` tells which 동 is where.
+    """
+    groups = collections.defaultdict(list)
+    for name, entry in found:
+        if entry:
+            groups[tuple(entry["names"])].append(name)
+    if not groups:
+        return None
+    entry = {"names": sorted({n for names in groups for n in names}),
+             "basis": next(e["basis"] for _, e in found if e)}
+    if len(groups) > 1:
+        entry["split"] = True
+        entry["by"] = [{"names": list(names), "count": len(dongs), "buildings": sorted({d for d in dongs if d})}
+                       for names, dongs in sorted(groups.items(), key=lambda g: -len(g[1]))]
+    return entry
+
+
 class Zones:
     def __init__(self, zipped, links):
         self.schools = collections.defaultdict(list)
@@ -29,6 +49,14 @@ class Zones:
         self.tree = STRtree(self.shapes)
         self.project = pyproj.Transformer.from_crs(
             4326, pyproj.CRS.from_wkt(parts["prj"].decode()), always_xy=True).transform
+
+    def near(self, lat, lng, metres):
+        """Schools of the zones that begin within this distance and are not the one of the point."""
+        spot = Point(self.project(lng, lat))
+        here = self.at(lat, lng)
+        hits = self.tree.query(spot, predicate="dwithin", distance=metres)
+        return sorted({n for i in hits for n in self.schools.get(self.records[i]["HAKGUDO_ID"], ())}
+                      - set(here["names"] if here else ()))
 
     def at(self, lat, lng, margin=0):
         """Return the school entry, or None when no zone or no linked school is known.

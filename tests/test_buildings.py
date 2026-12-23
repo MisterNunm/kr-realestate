@@ -133,14 +133,18 @@ class Shapes(unittest.TestCase):
         self.assertIsNone(shapes.lot_of("115901050010012"))
         parts = {ext: io.BytesIO() for ext in ("shp", "shx", "dbf")}
         with shapefile.Writer(encoding="cp949", **parts) as writer:
-            for column in ("A0", "A2", "A4", "A9"):
-                writer.field(column, "C", 60)
-            for x, use, jibun in ((0, "공동주택", 7), (100, "공동주택", 7), (900, "근린생활시설", 7), (5000, "공동주택", 8)):
+            for column in ("A0", "A2", "A4", "A9", "A24", "A25", "A26"):
+                writer.field(column, *(("N", 5) if column == "A26" else ("C", 60)))
+            for x, use, jibun, name, floors in (
+                    (0, "공동주택", 7, "101동", 15), (100, "공동주택", 7, "경비실", 1),
+                    (900, "근린생활시설", 7, "", 5), (5000, "공동주택", 8, "가상파크 201동", 20)):
                 x += 198000
                 writer.poly([[[x, 545000], [x, 545010], [x + 10, 545010], [x + 10, 545000], [x, 545000]]])
-                writer.record("1", f"115901050010{jibun:03}0000", "서울특별시 동작구 가상동", use)
+                writer.record("1", f"115901050010{jibun:03}0000", "서울특별시 동작구 가상동", use,
+                              name if " " in name else "", name, floors)
         records = [{"region": "11590", "dong": "가상동", "jibun": "7", "type": "apt", "road": None,
-                    "lat": None, "lng": None}]
+                    "lat": None, "lng": None, "names": ["가상"]}]
+        moved = {**records[0], "jibun": "99", "names": ["가상파크"]}
         with tempfile.TemporaryDirectory() as folder:
             path = f"{folder}/AL_D010_11_20261009.zip"
             with zipfile.ZipFile(path, "w") as archive:
@@ -148,7 +152,13 @@ class Shapes(unittest.TestCase):
                     archive.writestr(f"AL_D010_11.{ext}", part.getvalue())
                 archive.writestr("AL_D010_11.prj", pyproj.CRS(5186).to_wkt("WKT1_ESRI"))
             self.assertEqual(shapes.files(folder), [path])
-            shapes.site_centres([path], records).apply(records)
+            sites = shapes.site_centres([path], [*records, moved])
+        sites.apply(records)
+        self.assertEqual([home[0] for home in shapes.homes_of(sites, records[0])], ["101동"])
+        moved.update(lat=records[0]["lat"], lng=records[0]["lng"])
+        self.assertEqual(shapes.homes_of(sites, moved), [])  # too far away
+        moved["lng"] += 0.056
+        self.assertEqual([home[0] for home in shapes.homes_of(sites, moved)], ["201동"])
         self.assertEqual(records[0]["point"], "official")
         lng, lat = pyproj.Transformer.from_crs(5186, 4326, always_xy=True).transform(198055, 545005)
         self.assertAlmostEqual(records[0]["lat"], lat, 5)
@@ -163,6 +173,18 @@ class Points(unittest.TestCase):
                     "lat": lat, "lng": 127.0, "point": "official"} for lat in (37.501, 37.6)]
         spots.apply(records, source="shop", replace=lambda old, new: places.metres(old, new) > 500)
         self.assertEqual([(r["lat"], r["point"]) for r in records], [(37.501, "official"), (37.5, "shop")])
+
+
+@unittest.skipUnless(importlib.util.find_spec("pyproj"), "needs requirements.txt")
+class SplitSchools(unittest.TestCase):
+    def test_the_school_of_every_dong(self):
+        from buildings import schools
+        a, b = ({"names": [n], "basis": "통학구역 2026 기준"} for n in ("가초등학교", "나초등학교"))
+        self.assertEqual(schools.merge([("101동", a), ("102동", a), ("", None)]), a)
+        both = schools.merge([("103동", b), ("101동", a), ("102동", a)])
+        self.assertEqual((both["names"], both["split"]), (["가초등학교", "나초등학교"], True))
+        self.assertEqual(both["by"][0], {"names": ["가초등학교"], "count": 2, "buildings": ["101동", "102동"]})
+        self.assertIsNone(schools.merge([("101동", None)]))
 
 
 class Deals(unittest.TestCase):
