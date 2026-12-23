@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { area, isoDate, money, parking } from '../site/js/format.js';
-import { commuteTo, DEFAULTS, fromHash, search, toHash } from '../site/js/filter.js';
+import { commuteTo, DEFAULTS, findStation, fromHash, search, toHash } from '../site/js/filter.js';
 import { median, monthly, niceTicks } from '../site/js/chart.js';
 import { pickDeals } from '../site/js/data.js';
 
@@ -54,6 +54,14 @@ test('commute picks the quickest station, not the nearest', () => {
   const rail = { minutes: [[0, null, 40], [null, 0, 10], [40, 10, 0]] };
   assert.deepEqual(commuteTo({ commute: { stations: [[0, 2], [1, 9]] } }, rail, 2), { total: 19, walk: 9, ride: 10, from: 1 });
   assert.equal(commuteTo({ commute: { stations: [[0, 2]] } }, rail, 1), null);
+});
+
+test('a station is found with or without 역', () => {
+  const rail = { stations: [{ name: '서울역' }, { name: '강남역' }] };
+  assert.equal(findStation(rail, '강남'), 1);
+  assert.equal(findStation(rail, '강남역'), 1);
+  assert.equal(findStation(rail, '서울역'), 0);
+  assert.equal(findStation(rail, '없는'), -1);
 });
 
 test('deals split into 매매, 전세, 월세 with flags', () => {

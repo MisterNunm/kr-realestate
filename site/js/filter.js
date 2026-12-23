@@ -15,6 +15,12 @@ export const AREAS = {
 
 export const KEY_STATIONS = ['삼성역', '강남역', '종각역'];
 
+/** Finds a station by name, with or without the closing 역. Returns -1 when unknown. */
+export function findStation(rail, name) {
+  const exact = rail.stations.findIndex((s) => s.name === name);
+  return exact >= 0 ? exact : rail.stations.findIndex((s) => s.name === `${name}역`);
+}
+
 /** Quickest walk + rail to a station, or null when it cannot be worked out. */
 export function commuteTo(c, rail, dest) {
   if (!rail || !c.commute?.stations) return null;
@@ -35,7 +41,7 @@ export const lastDate = (row, deal) => row[`${deal}_last_date`];
  * A building with an unknown value never passes a filter on that value.
  */
 export function search(rows, complexesByRegion, f, rail = null) {
-  const dest = rail && f.dest ? rail.stations.findIndex((s) => s.name === f.dest) : -1;
+  const dest = rail && f.dest ? findStation(rail, f.dest) : -1;
   const band = AREAS[f.area];
   const min = f.min === '' ? null : f.min * 10000;
   const max = f.max === '' ? null : f.max * 10000;
