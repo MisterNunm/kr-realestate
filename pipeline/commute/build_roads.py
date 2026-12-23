@@ -15,15 +15,17 @@ def main(folder, output):
         if not (folder / name).exists():
             download(folder / name)
     speeds = national_roads.read_speeds(folder / "speeds.csv.gz")
-    found = national_roads.load(national_roads.road_records(folder / "roads.zip"), speeds)
+    found, filled, known = national_roads.load(national_roads.road_records(folder / "roads.zip"), speeds)
     links = national_roads.largest_connected(found)
-    print(f"{len(speeds)} links with speeds, {len(found)} of them on the road map, {len(links)} connected, "
-          f"{sum(link.main for link in links)} on main roads, {sum(link.metres for link in links) / 1000:,.0f} km")
-    if len(found) < len(speeds) * 0.8 or len(links) < len(found) * 0.8:
+    length = sum(link.metres for link in links) / 1000
+    own = sum(link.metres for link in links if link.id in known) / 1000
+    print(f"{len(speeds)} links with speeds, {len(known)} of them on the road map")
+    print(f"{len(found)} links, {len(links)} connected, {length:,.0f} km, {own / length:.0%} of it with its own speed")
+    if len(known) < len(speeds) * 0.8 or len(links) < len(found) * 0.8:
         raise RuntimeError("the speeds and the road map do not fit together")
     rows = [
         [link.id, link.name, link.main, link.points, link.start, link.end, link.open,
-         *(round(speeds[link.id][p], 1) for p in ("peak", "offpeak"))]
+         *(round(filled[link.id][p], 1) for p in ("peak", "offpeak"))]
         for link in links
     ]
     output.parent.mkdir(parents=True, exist_ok=True)

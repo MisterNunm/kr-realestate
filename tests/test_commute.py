@@ -123,20 +123,23 @@ def test_driving_respects_direction_and_missing_speeds():
     assert network.near(500, 5000) == []
 
 
-def test_road_map_loading():
+def test_road_map_loading(monkeypatch):
     def record(id_, start, end, rank="107", lanes=1, name="길"):
         fields = {"LINK_ID": id_, "F_NODE": start, "T_NODE": end, "ROAD_RANK": rank, "LANES": lanes, "ROAD_NAME": name}
         return fields, lambda: [(0.4, 0), (99.6, 0)]
 
-    speeds = {i: {"peak": 20, "offpeak": 30} for i in "1234"}
-    links = national_roads.load([
-        record("1", "a", "b", rank="101"), record("2", "b", "a", lanes=3, name="-"),
-        record("3", "a", "z"), record("5", "a", "b"),
+    speeds = {"1001": {"peak": 20, "offpeak": 30}, "1002": {"peak": 40, "offpeak": 60}, "9": {"peak": 1, "offpeak": 1}}
+    monkeypatch.setattr(national_roads, "MIN_AREA_LINKS", 2)
+    links, filled, known = national_roads.load([
+        record("1001", "a", "b", rank="101"), record("1002", "b", "a", lanes=3, name="-"),
+        record("1003", "a", "z"), record("2001", "a", "b"),
     ], speeds)
     assert [(l.id, l.name, l.main, l.open) for l in links] == [
-        ("1", "길", True, False), ("2", "", True, True), ("3", "길", False, True)]
+        ("1001", "길", True, False), ("1002", "", True, True), ("1003", "길", False, True)]
     assert links[0].points == [(0, 0), (100, 0)]
-    assert [l.id for l in national_roads.largest_connected(links)] == ["1", "2"]
+    assert filled["1001"]["peak"] == 20 and filled["1003"]["peak"] == 40  # the usual speed of rank 107
+    assert known == {"1001", "1002"}
+    assert [l.id for l in national_roads.largest_connected(links)] == ["1001", "1002"]
 
 
 def test_enrich_leaves_buildings_without_a_coordinate_empty(tmp_path):

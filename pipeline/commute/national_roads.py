@@ -12,8 +12,8 @@ import hashlib
 import io
 import urllib.request
 import zipfile
-from collections import defaultdict
-from statistics import mean
+from collections import Counter, defaultdict
+from statistics import mean, median
 
 import numpy as np
 from scipy.sparse import coo_matrix
@@ -30,6 +30,7 @@ REGIONS = ("서울", "인천", "경기")
 HIGHWAYS = {"101", "102"}  # 고속국도, 도시고속국도
 NATIONAL_ROAD = "103"  # 일반국도
 WIDE_LANES = 3  # in one direction
+MIN_AREA_LINKS = 100  # link ids start with a 3-digit area number
 # 서울 is slowest from 17:00 to 19:00. The file averages all days of the week.
 PERIODS = {"peak": {"17", "18"}, "offpeak": {"10", "11", "12", "13", "14", "15"}}
 
@@ -87,20 +88,34 @@ def road_records(path):
 
 
 def load(records, speeds):
-    """Links with a speed. A name of '-' means none."""
-    links = []
+    """(links, {link: speeds}, ids that have their own speed) for the areas the speeds cover.
+
+    About half of the links, mostly the short pieces inside junctions, have no published
+    speed, and without them no road connects to the next. They get the median speed of
+    their road rank in 수도권.
+    """
+    areas = Counter(id_[:3] for id_ in speeds)
+    areas = {area for area, count in areas.items() if count >= MIN_AREA_LINKS}
+    links, ranks = [], {}
     for record, points in records:
-        id_ = record["LINK_ID"]
-        if id_ not in speeds:
+        id_, rank, name = record["LINK_ID"], record["ROAD_RANK"], record["ROAD_NAME"].strip()
+        if id_[:3] not in areas:
             continue
-        rank, name = record["ROAD_RANK"], record["ROAD_NAME"].strip()
+        ranks[id_] = rank
         links.append(Link(
             id_, "" if name == "-" else name,
             main=rank in HIGHWAYS or rank == NATIONAL_ROAD or record["LANES"] >= WIDE_LANES,
             points=[(round(x), round(y)) for x, y in points()],
             start=record["F_NODE"], end=record["T_NODE"], open=rank not in HIGHWAYS,
         ))
-    return links
+    known = {id_ for id_ in ranks if id_ in speeds}
+    by_rank = defaultdict(list)
+    for id_ in known:
+        by_rank[ranks[id_]].append(speeds[id_])
+    usual = {rank: {p: median(s[p] for s in found) for p in PERIODS} for rank, found in by_rank.items()}
+    overall = {p: median(speeds[id_][p] for id_ in known) for p in PERIODS}
+    filled = {id_: speeds[id_] if id_ in known else usual.get(rank, overall) for id_, rank in ranks.items()}
+    return links, filled, known
 
 
 def largest_connected(links):
