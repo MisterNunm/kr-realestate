@@ -34,7 +34,7 @@ export function make(out, { enriched = true } = {}) {
         school: known ? { names: i % 7 ? ['시험초등학교'] : ['시험초등학교', '예시초등학교'], basis: '시험 자료' } : null,
         commute: known ? { stations: [[3 + (i % 3), int(3, 15)], [3 + ((i + 1) % 3), int(10, 25)]],
           bus: i % 2 ? { stops: [{ name: '시험정류장', walk: 3, routes: [{ name: '시험1', every: 8 }, { name: '시험2', every: null }] }], stations: [[1, 14, '시험1']], basis: '시험 자료' } : null } : null,
-        road: known ? { near: [{ name: '시험대로', m: int(50, 900) }], drive: [{ to: '강남역', peak: int(30, 60), offpeak: int(15, 29) }], basis: '시험 자료' } : null,
+        road: known ? { near: [{ name: '시험대로', m: int(50, 900) }], drive: [{ to: '강남역', peak: int(30, 60), offpeak: int(15, 29) }], note: i % 3 ? null : '시험용 안내 문장입니다.', basis: '시험 자료' } : null,
       };
     });
     const base = complexes.map(() => int(50000, 180000));
@@ -95,6 +95,7 @@ export function make(out, { enriched = true } = {}) {
   const one = { 99001: { from: '2026-01', to: '2026-12', trade: 5, rent: 0 } };
   if (enriched) write('commute/rail.json', { basis: '시험 자료이며 실제 소요 시간이 아닙니다.',
     stations: names.map((name) => ({ name, lat: null, lng: null, lines: [{ name: '시험선', peak: 4, offpeak: null }] })),
+    estimated: names.map((_, i) => (i === 0 ? [] : [0])),
     minutes: names.map((_, i) => names.map((_, j) => (i === j ? 0 : Math.abs(i - j) * 9))) });
   write('meta.json', { built_at: '2026-12-23T00:00:00Z', fixture: true, coverage: { apt: coverage, offi: one, villa: one } });
 }
