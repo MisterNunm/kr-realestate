@@ -6,6 +6,7 @@ fill 단지 without a point, and a road address with places far apart is dropped
 
 import json
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -24,7 +25,7 @@ NAME = "name:"  # marks a key of a 법정동 and a name in the same table
 ROAD = re.compile(r"(\S+(?:로|길))\s+(\d+(?:-\d+)?)(?![\d가-힣-])")
 
 
-def get(key, path, params, tries=4):
+def get(key, path, params, tries=6):
     query = urllib.parse.urlencode({"serviceKey": urllib.parse.unquote(key.strip()), **params})
     for attempt in range(tries):
         try:
@@ -33,10 +34,11 @@ def get(key, path, params, tries=4):
         except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError):
             if attempt == tries - 1:
                 raise
+            time.sleep(2 ** attempt)
     return None
 
 
-def playgrounds(key, size=200, workers=6):
+def playgrounds(key, size=200, workers=4):
     """(시군구 code, address, lat, lng) of every open 놀이시설 in a 주택단지 of 수도권."""
     def page(number):
         body = get(key, PLAYGROUNDS, {"pageIndex": number, "recordCountPerPage": size, "type": "json"})
