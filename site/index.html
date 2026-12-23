@@ -89,6 +89,10 @@
       <label>가진 현금 (만원)<input name="cash" type="number" inputmode="numeric" min="0" step="any" placeholder="예: 50000"></label>
       <label>이사비 (만원)<input name="costs" type="number" inputmode="numeric" min="0" step="any" placeholder="예: 300"></label>
       <label>수리비 (만원)<input name="repair" type="number" inputmode="numeric" min="0" step="any" placeholder="예: 700"></label>
+      <label>채권 할인율 (%)<input name="discount" type="number" inputmode="decimal" min="0" max="100" step="any" placeholder="13.8 (2026-11-24)"></label>
+      <label>공시가격 / 집값 (%)<input name="appraisal" type="number" inputmode="decimal" min="1" max="200" step="any" placeholder="평균 69"></label>
+      <label class="wide">법무사 보수 (만원, 견적이 있으면)<input name="scrivener" type="number" inputmode="decimal" min="0" step="any" placeholder="비워 두면 보수표로 계산 (부가세 포함)"></label>
+      <p class="wide sub">채권 할인율은 매일 바뀝니다. 비워 두면 2026-11-24의 제1종 국민주택채권 할인율 13.8% (서울경제)를 쓰니, 매입일에 주택도시기금 또는 은행에서 확인한 값을 넣으세요. 은행 매도 수수료는 들어 있지 않습니다. 채권은 집값이 아닌 공시가격(시가표준액)으로 정해지는데 단지별 공시가격은 없어서, 집값의 69% (2026년 현실화율)로 가정했습니다. 그래서 채권 할인료와 등기 비용은 추정입니다.</p>
       <label>연소득, 세전 부부 합산 (만원)<input name="income" type="number" inputmode="numeric" min="0" step="any" placeholder="예: 8000"></label>
       <label>그중 신청하는 사람 (만원)<input name="single" type="number" inputmode="numeric" min="0" step="any" placeholder="디딤돌 확인용"></label>
       <label>다른 대출의 1년 원리금 (만원)<input name="debts" type="number" inputmode="numeric" min="0" step="any" placeholder="0"></label>
@@ -117,7 +121,7 @@
         <section id="b-rules"></section>
         <details id="b-dsr"></details>
               </div>
-      <p class="sub">참고용 계산입니다. 실제 한도와 금리는 은행 심사로 정해집니다. 은행의 아파트 구입 대출, 원리금균등 상환 기준입니다. 은행 대출에는 방공제를 넣지 않았고, 보금자리론은 계산하지 않습니다. 은행은 실거래가가 아닌 시세로 LTV를 따집니다. 단지를 고르지 않으면 전용 85㎡ 이하로 보고, 디딤돌 방공제는 서울 5,500만, 그 외 4,800만으로 계산합니다. 채권 할인료와 등기 비용은 들어 있지 않습니다.</p>
+      <p class="sub">참고용 계산입니다. 실제 한도와 금리는 은행 심사로 정해집니다. 은행의 아파트 구입 대출, 원리금균등 상환 기준입니다. 은행 대출에는 방공제를 넣지 않았고, 보금자리론은 계산하지 않습니다. 은행은 실거래가가 아닌 시세로 LTV를 따집니다. 단지를 고르지 않으면 전용 85㎡ 이하로 보고, 디딤돌 방공제는 서울 5,500만, 그 외 4,800만으로 계산합니다. 채권 할인료와 등기 비용은 소유권 이전 등기 기준 추정치이고, 은행 근저당 설정 비용은 들어 있지 않습니다. 인지세는 매도인과 반반 낸다고 가정했습니다.</p>
       <details class="sub"><summary>규정 출처 (2026-12-23 확인)</summary>
         <ul id="b-sources"></ul>
         <p>규제지역은 투기과열지구와 조정대상지역으로, 지금은 범위가 같습니다. 서울 전체와 수원 장안·팔달·영통, 성남 수정·중원·분당, 안양 동안, 용인 수지·기흥, 화성 동탄, 과천, 광명, 의왕, 하남, 구리입니다. 스트레스 금리는 DSR을 계산할 때만 더하며 실제 내는 이자가 아닙니다.</p>
