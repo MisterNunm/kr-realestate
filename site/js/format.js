@@ -26,6 +26,9 @@ export const area = (m2, supply) =>
   `전용 ${m2}㎡ (${(m2 / PYEONG).toFixed(1)}평)${supply ? `, 공급 ${Math.round(supply / PYEONG)}평형` : ''}`;
 export const areaShort = (m2) => `${m2}㎡`;
 
+/** Basement floors come as negative numbers. */
+export const floorName = (f) => (f == null ? '-' : f < 0 ? `지하 ${-f}층` : `${f}층`);
+
 export const isoDate = (year, dayOfYear) =>
   new Date(Date.UTC(year, 0, dayOfYear)).toISOString().slice(0, 10);
 

@@ -150,7 +150,7 @@ async function show(key, areaIndex) {
   open = `${code}/${c.id}`;
   saveHash();
   const top = hits.find((x) => x.key === key)?.top;
-  openDetail({ c, b: +b, region, type: state.type, coverage, deal: state.deal, areaIndex: areaIndex ?? top?.a ?? 0, dest: state.dest });
+  openDetail({ c, b: +b, region, type: state.type, coverage, deal: state.deal, areaIndex: areaIndex ?? top?.a, dest: state.dest });
 }
 
 async function showLinked(link) {
