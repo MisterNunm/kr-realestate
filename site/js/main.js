@@ -1,6 +1,6 @@
 import { $, h } from './dom.js';
 import { loadComplexes, loadIndex, loadRail, loadSummary, MissingFile } from './data.js';
-import { AREAS, DEFAULTS, fromHash, KEY_STATIONS, search, toHash } from './filter.js';
+import { AREAS, DEFAULTS, findStation, fromHash, KEY_STATIONS, search, toHash } from './filter.js';
 import { areaShort, count, money, TYPE_NAMES } from './format.js';
 import { createMap } from './map.js';
 import { openDetail, setupDetail } from './detail.js';
@@ -94,8 +94,9 @@ async function syncAvailability(scope) {
   const waiting = [!hasParking && '주차', !commuteReady && '통근 시간'].filter(Boolean);
   const notes = [];
   if (waiting.length) notes.push(`${waiting.join(', ')} 자료는 아직 준비 중이라 필터를 쓸 수 없습니다.`);
-  if (commuteReady && state.dest && !rail.stations.some((s) => s.name === state.dest)) notes.push(`"${state.dest}" 역을 찾을 수 없습니다. 목록에서 골라 주세요.`);
+  if (commuteReady && state.dest && findStation(rail, state.dest) < 0) notes.push(`"${state.dest}" 역을 찾을 수 없습니다. 목록에서 골라 주세요.`);
   else if (commuteReady && !!state.dest !== !!state.mins) notes.push('통근 필터는 도착역과 시간을 모두 골라야 적용됩니다.');
+  else if (commuteReady && state.dest && rail.basis) notes.push(`통근 시간: ${rail.basis}`);
   $('pending').textContent = notes.join(' ');
   $('pending').hidden = !notes.length;
 }

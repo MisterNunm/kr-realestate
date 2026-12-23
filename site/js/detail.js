@@ -1,6 +1,6 @@
 import { $, h } from './dom.js';
 import { loadDeals, loadRail } from './data.js';
-import { commuteTo, KEY_STATIONS } from './filter.js';
+import { commuteTo, findStation, KEY_STATIONS } from './filter.js';
 import { priceChart } from './chart.js';
 import { area, areaShort, count, DEAL_NAMES, isoDate, money, NONE, parking, TYPE_NAMES } from './format.js';
 
@@ -109,9 +109,10 @@ function commute(c, rail, dest) {
     h('tbody', {}, c.commute.stations.map(([i, walk]) => h('tr', {}, h('td', {}, rail.stations[i].name), h('td', { class: 'n' }, `${walk}분`),
       h('td', {}, rail.stations[i].lines.map(headway).join(' / '))))));
   const out = h('tbody');
-  const names = [...new Set([...KEY_STATIONS, dest].filter(Boolean))];
+  const fullName = (name) => rail.stations[findStation(rail, name)]?.name ?? name;
+  const names = [...new Set([...KEY_STATIONS, ...(dest ? [fullName(dest)] : [])])];
   const add = (name) => {
-    const to = rail.stations.findIndex((x) => x.name === name);
+    const to = findStation(rail, name);
     const trip = to < 0 ? null : commuteTo(c, rail, to);
     out.append(h('tr', {}, h('td', {}, name), h('td', { class: 'n' }, trip ? `${trip.total}분` : NONE),
       h('td', {}, trip ? `${rail.stations[trip.from].name}까지 도보 ${trip.walk}분, 열차 ${trip.ride}분 (대기 포함)` : '')));
@@ -120,7 +121,7 @@ function commute(c, rail, dest) {
   const input = h('input', { list: 'stations', placeholder: '다른 역 이름', 'aria-label': '다른 도착역' });
   const form = h('form', { class: 'controls', onsubmit: (e) => {
     e.preventDefault();
-    const name = input.value.trim();
+    const name = fullName(input.value.trim());
     if (name && !names.includes(name)) { names.push(name); add(name); }
     input.value = '';
   } }, input, h('button', {}, '도착역 추가'));
