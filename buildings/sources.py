@@ -26,12 +26,25 @@ def fetch(url, params=None, post=False, tries=4):
         url, data = f"{url}?{data}", ""
     for attempt in range(tries):
         try:
-            with _opener.open(url, data.encode() if post else None, timeout=180) as response:
+            with _opener.open(url, data.encode() if post else None, timeout=60) as response:
                 return response.read()
         except (urllib.error.URLError, TimeoutError, ConnectionError):
             if attempt == tries - 1:
                 raise
             time.sleep(5 * 2 ** attempt)
+
+
+def reachable():
+    """Some GitHub runners cannot connect to the Korean sites. Find out in seconds."""
+    for url in (PORTAL, "https://datafile.seoul.go.kr"):
+        try:
+            _opener.open(url, timeout=15).close()
+        except urllib.error.HTTPError:
+            pass  # any answer means the connection works
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            print(f"{url}: {error}")
+            return False
+    return True
 
 
 def decode(raw):
