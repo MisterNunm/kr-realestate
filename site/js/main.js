@@ -4,6 +4,7 @@ import { AREAS, DEFAULTS, findStation, fromHash, hasTransit, KEY_STATIONS, searc
 import { areaShort, count, money, nameOf, supplyName, TYPE_NAMES } from './format.js';
 import { createMap } from './map.js';
 import { openDetail, setupDetail } from './detail.js';
+import { createTargets } from './targets.js';
 
 const PAGE = 60;
 const form = $('filters');
@@ -12,7 +13,7 @@ const sort = $('sort');
 // 주택 유형 -> 시군구 code -> buildings
 const loaded = Object.fromEntries(Object.keys(TYPE_NAMES).map((t) => [t, new Map()]));
 const complexes = () => loaded[state.type];
-let meta, regions, state, open, hits = [], limit = PAGE, map, summary = [], rail = null, run = 0, focused = '', shownSido = null;
+let meta, regions, state, open, hits = [], limit = PAGE, map, summary = [], rail = null, run = 0, focused = '', shownSido = null, view = 'search', targets;
 
 const covered = () => regions.filter((r) => meta.coverage[state.type]?.[r.code]);
 const inScope = () => covered().filter((r) => (!state.sido || r.sido === state.sido) && (!state.region || r.code === state.region));
@@ -50,8 +51,8 @@ function syncForm() {
 }
 
 /** Says what the shown regions really cover, because collection starts at different months. */
-function showCoverage(scope) {
-  const all = scope.map((r) => meta.coverage[state.type][r.code]);
+function showCoverage(scope, type = state.type) {
+  const all = scope.map((r) => meta.coverage[type][r.code]);
   if (!all.length) return;
   const starts = [...new Set(all.map((x) => x.from))].sort();
   const to = all.map((x) => x.to).sort().at(-1);
@@ -166,37 +167,43 @@ function draw() {
 }
 
 function saveHash() {
-  history.replaceState(null, '', `#${toHash(state, open)}`);
+  const t = new URLSearchParams({ view, ...targets.params(), ...(open && { id: open }) });
+  history.replaceState(null, '', `#${view === 'targets' ? t : toHash(state, open)}`);
 }
 
-async function ensure(code) {
-  const map = complexes();
-  if (!map.has(code)) map.set(code, await loadComplexes(state.type, code));
+async function ensure(code, type) {
+  const map = loaded[type];
+  if (!map.has(code)) map.set(code, await loadComplexes(type, code));
   return map.get(code);
 }
 
+/** The 매수 후보 tab always shows 아파트 매매, whatever the search is set to. */
+const mode = () => (view === 'targets' ? { type: 'apt', deal: 'trade' } : { type: state.type, deal: state.deal });
+
 async function show(key, areaIndex) {
+  const { type, deal } = mode();
   const [code, b] = key.split('/');
   const region = regions.find((r) => r.code === code);
-  const coverage = meta.coverage[state.type]?.[code];
+  const coverage = meta.coverage[type]?.[code];
   if (!region || !coverage) return;
   let c;
   try {
-    c = (await ensure(code))[b];
+    c = (await ensure(code, type))[b];
   } catch { return fail('단지 자료를 불러오지 못했습니다. ', true); }
   if (!c) return;
   // Positions change between builds, so links carry the building's own id.
   open = `${code}/${c.id}`;
   saveHash();
-  const top = hits.find((x) => x.key === key)?.top;
-  openDetail({ c, b: +b, region, type: state.type, coverage, deal: state.deal, areaIndex: areaIndex ?? top?.a, dest: state.dest });
+  const top = view === 'search' ? hits.find((x) => x.key === key)?.top : null;
+  openDetail({ c, b: +b, region, type, coverage, deal, areaIndex: areaIndex ?? top?.a, dest: state.dest });
 }
 
 async function showLinked(link) {
   const at = link.indexOf('/');
   const code = link.slice(0, at);
-  if (!meta.coverage[state.type]?.[code]) return;
-  const b = (await ensure(code)).findIndex((c) => c.id === link.slice(at + 1));
+  const { type } = mode();
+  if (!meta.coverage[type]?.[code]) return;
+  const b = (await ensure(code, type)).findIndex((c) => c.id === link.slice(at + 1));
   if (b >= 0) show(`${code}/${b}`);
 }
 
@@ -239,6 +246,25 @@ setupDetail(() => { open = null; saveHash(); });
 // Only a link pasted into this tab gets here, because saveHash never fires this event.
 addEventListener('hashchange', () => location.reload());
 
+async function loadSido(sido) {
+  const list = regions.filter((r) => r.sido === sido && meta.coverage.apt?.[r.code]);
+  if (view === 'targets') showCoverage(list, 'apt');
+  const [rows] = await Promise.all([
+    list.length ? loadSummary('apt', list.map((r) => r.code)) : [],
+    pool(list, 8, (r) => ensure(r.code, 'apt')),
+  ]);
+  return { rows, regions: list, complexes: loaded.apt };
+}
+
+function showTab(next) {
+  view = next;
+  $('tab-search').hidden = view !== 'search';
+  $('tab-targets').hidden = view !== 'targets';
+  for (const b of $('tabs').children) b.toggleAttribute('aria-current', b.dataset.tab === view);
+  return view === 'targets' ? targets.refresh() : refresh();
+}
+$('tabs').addEventListener('click', (e) => { if (e.target.dataset.tab && e.target.dataset.tab !== view) showTab(e.target.dataset.tab); });
+
 async function start() {
   try {
     ({ meta, regions } = await loadIndex());
@@ -251,8 +277,11 @@ async function start() {
   const parsed = fromHash(location.hash);
   state = parsed.f;
   options(field.area, Object.entries(AREAS).map(([k, v]) => [k, v[2]]), '전체', state.area);
-  form.hidden = false;
-  await refresh();
+  form.hidden = $('tabs').hidden = false;
+  targets = createTargets({ load: loadSido, getRail: async () => { await readyRail(); return rail; }, onOpen: show, onChange: saveHash });
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (p.get('view') === 'targets') targets.restore(p);
+  await showTab(p.get('view') === 'targets' ? 'targets' : 'search');
   if (parsed.open) showLinked(parsed.open).catch(() => fail('단지 자료를 불러오지 못했습니다. ', true));
 }
 start();

@@ -4,6 +4,8 @@ import { area, floorName, isoDate, money, nameOf, parking, supplyName, distance,
 import { commuteTo, DEFAULTS, findStation, fromHash, search, toHash, tripTime, nearestStation } from '../site/js/filter.js';
 import { median, monthly, niceTicks, tickDigits } from '../site/js/chart.js';
 import { exactOnly, pickDeals } from '../site/js/data.js';
+import { bandOf, groupsOf, SEOUL_GROUPS } from '../site/js/groups.js';
+import { TARGET_DEFAULTS, targets } from '../site/js/targets.js';
 
 const c = (o) => ({ name: '테스트', dong: '시험동', built: 2010, areas: [59.9, 84.9], parking: null, commute: null, ...o });
 const row = (b, a, o) => ({ region: '1', b, a, trade_last: 100000, trade_last_date: '2026-01-01', ...o });
@@ -137,4 +139,27 @@ test('세대수 names its source and is never guessed', () => {
   assert.deepEqual(households({ units: { total: 300, source: '가', date: '2026-01-01' }, parking: { units: 900 } }), { total: 300, other: null, basis: '가, 2026-01-01 기준' });
   assert.deepEqual(households({ parking: { units: 900, source: '나' } }), { total: 900, other: null, basis: '나' });
   assert.equal(households({ parking: null }), null);
+});
+
+test('매수 후보: a price on the line belongs to the range that starts there', () => {
+  assert.deepEqual([49999, 50000, 69999, 70000, 80000, 100000, 149999, 150000].map(bandOf), [0, 1, 1, 2, 3, 4, 4, 5]);
+});
+
+test('매수 후보: every 서울 구 is in exactly one region', () => {
+  const all = SEOUL_GROUPS.flatMap(([, parts]) => parts);
+  assert.equal(all.length, 25);
+  assert.equal(new Set(all).size, 25);
+  const rows = groupsOf('서울', [{ code: '1', name: '강남구', sido: '서울' }, { code: '2', name: '새구', sido: '서울' }, { code: '3', name: '중구', sido: '인천' }]);
+  assert.deepEqual(rows.map((g) => [g.name, g.codes]), [['강남권', ['1']], ['기타', ['2']]]);
+});
+
+test('매수 후보: one entry per building and range, from 12-month medians only', () => {
+  const list = [c({ areas: [59, 60, 84], units: { total: 500 } }), c({ areas: [84], units: null, parking: null })];
+  const t = (b, a, med, n) => ({ region: '1', b, a, trade_med12: med, trade_n12: n, trade_last: med, trade_last_date: '2026-10-01' });
+  const rows = [t(0, 0, 60000, 2), t(0, 1, 65000, 5), t(0, 2, 90000, 1), t(1, 0, 60000, 4), { ...t(1, 0, null, 0), trade_last: 60000 }];
+  const go = (f) => targets(rows, new Map([['1', list]]), { ...TARGET_DEFAULTS, ...f }).map((x) => [x.key, x.band, x.n, x.low]);
+  assert.deepEqual(go({}), [['1/0', 1, 7, 60000], ['1/1', 1, 4, 60000], ['1/0', 3, 1, 90000]]);
+  assert.deepEqual(go({ units: '300' }).map((x) => x[0]), ['1/0', '1/0']);
+  assert.deepEqual(go({ deals: '5' }), [['1/0', 1, 7, 60000]]);
+  assert.deepEqual(go({ order: 'units' }).at(-1)[0], '1/1');
 });
