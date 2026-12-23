@@ -1,5 +1,5 @@
 // The 매수 후보 tab: 지역 x 가격대, from real 매매 deals of the last 12 months. No score of our own.
-import { $, h } from './dom.js';
+import { $, foldFilters, h } from './dom.js';
 import { AREAS, commuteTo, findStation, nearestStation, tripTime } from './filter.js';
 import { areaShort, count, distance, households, money, nameOf, NONE, perUnit, schoolName, TYPE_NAMES } from './format.js';
 import { bandOf, BANDS, groupOf, groupsOf } from './groups.js';
@@ -78,6 +78,8 @@ export function createTargets({ load, getRail, onOpen, onChange }) {
   let f = { ...TARGET_DEFAULTS };
   let data, hits = [], rail = null, limit = PAGE, run = 0, timer;
 
+  const labelExtra = foldFilters(form, $('t-extra'), () => ['built', 'station', 'deals', 'dest', 'mins'].filter((k) => f[k] !== TARGET_DEFAULTS[k]).length);
+
   for (const [k, v] of Object.entries(AREAS)) field.area.append(h('option', { value: k }, v[2]));
 
   function sync() {
@@ -85,6 +87,7 @@ export function createTargets({ load, getRail, onOpen, onChange }) {
       if (field[k]) field[k].value = f[k];
     }
     $('t-order').value = f.order;
+    labelExtra();
   }
 
   async function refresh() {

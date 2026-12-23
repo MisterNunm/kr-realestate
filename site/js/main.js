@@ -1,4 +1,4 @@
-import { $, h } from './dom.js';
+import { $, foldFilters, h } from './dom.js';
 import { loadComplexes, loadIndex, loadRail, loadSummary, MissingFile } from './data.js';
 import { AREAS, DEFAULTS, findStation, fromHash, hasTransit, KEY_STATIONS, search, toHash, tripTime } from './filter.js';
 import { areaShort, count, households, money, nameOf, perUnit, supplyName, TYPE_NAMES } from './format.js';
@@ -13,6 +13,7 @@ const field = form.elements;
 const sort = $('sort');
 // 주택 유형 -> 시군구 code -> buildings
 const loaded = Object.fromEntries(Object.keys(TYPE_NAMES).map((t) => [t, new Map()]));
+const labelExtra = foldFilters(form, $('extra'), () => ['q', 'built', 'dest', 'mins'].filter((k) => state[k] !== DEFAULTS[k]).length);
 const complexes = () => loaded[state.type];
 let meta, regions, state, open, hits = [], limit = PAGE, map, summary = [], rail = null, run = 0, focused = '', shownSido = null, view = 'search', targets;
 
@@ -45,8 +46,7 @@ function syncForm() {
   field.area.value = state.area || '';
   for (const k of ['type', 'deal', 'q', 'min', 'max', 'rentMax', 'area', 'built', 'units', 'parking', 'dest', 'mins']) field[k].value = state[k];
   sort.value = state.sort;
-  const extra = ['area', 'built', 'dest', 'mins'].filter((k) => state[k] !== DEFAULTS[k]).length;
-  $('extra').textContent = `${form.classList.contains('open') ? '조건 접기' : '조건 더 보기'}${extra ? ` (${extra}개 적용)` : ''}`;
+  labelExtra();
   $('f-rent').hidden = state.deal !== 'wolse';
   $('price-label').textContent = state.deal === 'trade' ? '최근 거래가 (억원)' : '최근 보증금 (억원)';
 }
@@ -250,10 +250,6 @@ form.addEventListener('input', (e) => {
 });
 form.addEventListener('submit', (e) => { e.preventDefault(); readForm(); refresh(); });
 form.addEventListener('reset', (e) => { e.preventDefault(); clearTimeout(timer); state = { ...DEFAULTS }; refresh(); });
-$('extra').addEventListener('click', () => {
-  $('extra').setAttribute('aria-expanded', form.classList.toggle('open'));
-  syncForm();
-});
 sort.addEventListener('change', () => { state.sort = sort.value; refresh(); });
 $('more').addEventListener('click', () => { limit += PAGE; draw(); });
 $('view').addEventListener('click', () => {

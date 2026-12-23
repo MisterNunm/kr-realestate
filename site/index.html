@@ -35,14 +35,17 @@
     </fieldset>
     <label>시/도<select name="sido"><option>서울</option><option>경기</option><option>인천</option></select></label>
     <label>전용면적<select name="area"><option value="">전체</option></select></label>
-    <label>준공<select name="built"><option value="">전체</option><option value="2020">2020년 이후</option><option value="2015">2015년 이후</option><option value="2010">2010년 이후</option><option value="2000">2000년 이후</option><option value="1990">1990년 이후</option></select></label>
     <label>세대수<select name="units"><option value="">전체</option><option value="100">100세대 이상</option><option value="300">300세대 이상</option><option value="500">500세대 이상</option><option value="1000">1,000세대 이상</option></select></label>
     <label>주차 (세대당)<select name="parking"><option value="">전체</option><option value="0.5">0.5대 이상</option><option value="1">1대 이상</option><option value="1.2">1.2대 이상</option><option value="1.5">1.5대 이상</option></select></label>
-    <label>역까지 직선거리<select name="station"><option value="">전체</option><option value="300">300m 이내</option><option value="500">500m 이내</option><option value="800">800m 이내</option><option value="1000">1km 이내</option></select></label>
-    <label>12개월 거래<select name="deals"><option value="">1건 이상</option><option value="3">3건 이상</option><option value="5">5건 이상</option><option value="10">10건 이상</option></select></label>
-    <label>통근 도착역<input name="dest" list="stations" placeholder="역 이름"></label>
-    <label>통근 시간<select name="mins"><option value="">전체</option><option value="20">20분 이내</option><option value="30">30분 이내</option><option value="45">45분 이내</option><option value="60">60분 이내</option><option value="90">90분 이내</option></select></label>
-    <button type="reset">초기화</button>
+    <label class="extra">준공<select name="built"><option value="">전체</option><option value="2020">2020년 이후</option><option value="2015">2015년 이후</option><option value="2010">2010년 이후</option><option value="2000">2000년 이후</option><option value="1990">1990년 이후</option></select></label>
+    <label class="extra">역까지 직선거리<select name="station"><option value="">전체</option><option value="300">300m 이내</option><option value="500">500m 이내</option><option value="800">800m 이내</option><option value="1000">1km 이내</option></select></label>
+    <label class="extra">12개월 거래<select name="deals"><option value="">1건 이상</option><option value="3">3건 이상</option><option value="5">5건 이상</option><option value="10">10건 이상</option></select></label>
+    <label class="extra">통근 도착역<input name="dest" list="stations" placeholder="역 이름"></label>
+    <label class="extra">통근 시간<select name="mins"><option value="">전체</option><option value="20">20분 이내</option><option value="30">30분 이내</option><option value="45">45분 이내</option><option value="60">60분 이내</option><option value="90">90분 이내</option></select></label>
+    <div class="acts">
+      <button type="button" id="t-extra" class="mobile-only open-extra" aria-expanded="false" aria-controls="t-filters">조건 더 보기</button>
+      <button type="reset">초기화</button>
+    </div>
   </form>
   <p class="pending">최근 12개월 매매의 면적별 중앙값으로 나눈 단지 수입니다. 해제된 거래는 빼고, 직거래는 포함합니다. 면적에 따라 한 단지가 여러 가격대에 들어갈 수 있습니다. 통근 시간은 추정을 포함합니다. 조건을 걸면 그 자료가 없는 단지는 빠집니다.</p>
   <p id="t-status" class="t-status" role="status"></p>
@@ -76,17 +79,12 @@
   <label>시/도<select name="sido"></select></label>
   <label>시/군/구<select name="region"></select></label>
   <label>동<select name="dong"></select></label>
-  <label class="grow">단지명<input name="q" type="search" placeholder="단지명 또는 동"></label>
+  <label>전용면적<select name="area"></select></label>
   <div class="range" role="group" aria-labelledby="price-label">
     <span id="price-label">최근 거래가 (억원)</span>
     <span><input name="min" type="number" min="0" step="0.5" placeholder="최소" aria-label="최소 금액, 억원"> ~ <input name="max" type="number" min="0" step="0.5" placeholder="최대" aria-label="최대 금액, 억원"></span>
   </div>
   <label id="f-rent" hidden>월세 최대 (만원)<input name="rentMax" type="number" min="0" step="10" placeholder="제한 없음"></label>
-  <label class="extra">전용면적<select name="area"></select></label>
-  <label class="extra">준공<select name="built">
-    <option value="">전체</option><option value="2020">2020년 이후</option><option value="2015">2015년 이후</option>
-    <option value="2010">2010년 이후</option><option value="2000">2000년 이후</option><option value="1990">1990년 이후</option>
-  </select></label>
   <label>세대수<select name="units">
     <option value="">전체</option><option value="100">100세대 이상</option><option value="300">300세대 이상</option>
     <option value="500">500세대 이상</option><option value="1000">1,000세대 이상</option>
@@ -95,14 +93,21 @@
     <option value="">전체</option><option value="0.5">0.5대 이상</option><option value="1">1대 이상</option>
     <option value="1.2">1.2대 이상</option><option value="1.5">1.5대 이상</option>
   </select></label>
+  <label class="grow extra">단지명<input name="q" type="search" placeholder="단지명 또는 동"></label>
+  <label class="extra">준공<select name="built">
+    <option value="">전체</option><option value="2020">2020년 이후</option><option value="2015">2015년 이후</option>
+    <option value="2010">2010년 이후</option><option value="2000">2000년 이후</option><option value="1990">1990년 이후</option>
+  </select></label>
   <label class="extra">통근 도착역<input name="dest" list="stations" placeholder="역 이름"></label>
   <datalist id="stations"><option value="삼성역"><option value="강남역"><option value="종각역"></datalist>
   <label class="extra">통근 시간<select name="mins">
     <option value="">전체</option><option value="20">20분 이내</option><option value="30">30분 이내</option>
     <option value="45">45분 이내</option><option value="60">60분 이내</option><option value="90">90분 이내</option>
   </select></label>
-  <button type="button" id="extra" class="mobile-only" aria-expanded="false" aria-controls="filters">조건 더 보기</button>
-  <button type="reset">초기화</button>
+  <div class="acts">
+    <button type="button" id="extra" class="mobile-only open-extra" aria-expanded="false" aria-controls="filters">조건 더 보기</button>
+    <button type="reset">초기화</button>
+  </div>
 </form>
 <p id="pending" class="pending" hidden></p>
 <p id="blank" class="pending" hidden></p>
