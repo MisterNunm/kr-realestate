@@ -8,8 +8,8 @@
 <title>한국 부동산 워치</title>
 <meta name="description" content="수도권 국토교통부 실거래가를 단지별로 찾아보는 페이지">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%2315803d' d='M2 15V6h5v9zm7 0V1h5v14z'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<link rel="preload" href="vendor/fonts/files/ibm-plex-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="vendor/fonts/fonts.css">
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="css/site.css">
 <script type="module" src="js/main.js"></script>
@@ -87,11 +87,11 @@
     <option value="">전체</option><option value="2020">2020년 이후</option><option value="2015">2015년 이후</option>
     <option value="2010">2010년 이후</option><option value="2000">2000년 이후</option><option value="1990">1990년 이후</option>
   </select></label>
-  <label class="extra">세대수<select name="units">
+  <label>세대수<select name="units">
     <option value="">전체</option><option value="100">100세대 이상</option><option value="300">300세대 이상</option>
     <option value="500">500세대 이상</option><option value="1000">1,000세대 이상</option>
   </select></label>
-  <label class="extra">주차 (세대당)<select name="parking">
+  <label>주차 (세대당)<select name="parking">
     <option value="">전체</option><option value="0.5">0.5대 이상</option><option value="1">1대 이상</option>
     <option value="1.2">1.2대 이상</option><option value="1.5">1.5대 이상</option>
   </select></label>
