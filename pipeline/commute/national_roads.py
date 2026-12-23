@@ -35,6 +35,7 @@ WIDE_LANES = 3  # in one direction
 AREAS = {str(n) for n in (*range(100, 125), *range(161, 175), *range(200, 246))}
 # The speed file still has the numbers from before that.
 RENUMBERED = {"161", "162", "168", "171", "172", "173", "174"}
+NO_SPEEDS = {"242", "243", "244", "245"}  # 부천 and 용인, which the speed file leaves out
 # 서울 is slowest from 17:00 to 19:00. The file averages all days of the week.
 PERIODS = {"peak": {"17", "18"}, "offpeak": {"10", "11", "12", "13", "14", "15"}}
 

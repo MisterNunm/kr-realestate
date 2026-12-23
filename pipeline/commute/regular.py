@@ -22,6 +22,7 @@ from .seoul import station_name
 EVERLINE_PERIOD = re.compile(r"운영시간\s*-\s*(\d+:\d+)\s*~\s*(\d+:\d+)\s*운행간격\s*-\s*(\d+)분")
 EVERLINE_BEFORE_17 = [("05:40", "07:00", 10), ("07:00", "09:00", 3), ("09:00", "17:00", 6)]
 INCHEON2_PERIODS = [("06:30", "09:45", 3), ("09:45", "16:10", 6.2)]
+ESTIMATED_LINES = {"인천2호선", "GTX-A"}
 # Minutes from the first station: arrival, departure.
 GTX_NORTH = [("운정중앙", 0, 0), ("킨텍스", 4, 4.5), ("대곡", 9, 9.5), ("연신내", 15.25, 16), ("서울역", 21.5, 21.5)]
 GTX_SOUTH = [("수서", 0, 0), ("성남", 7, 7), ("구성", 14, 14), ("동탄", 21, 21)]

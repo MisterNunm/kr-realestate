@@ -20,6 +20,8 @@ The `Build commute data` workflow runs monthly and keeps `commute-rail.json.gz` 
 - `rail.json` `minutes[i][j]`: average weekday trip starting between 07:00 and 08:50, including the wait for the first train and transfers. Not included: walking to and from the station.
 - `peak` and `offpeak` on a line: minutes between trains in the busier direction, 07:00-09:00 and 10:00-16:00.
 - `commute.stations`: up to 4 stations within 2 km. Walking minutes are estimated as straight line x 1.3 at 4.8 km/h.
+- `estimated` in `rail.json`: per station, the stations whose time rests on 인천2호선 or GTX-A, so the page can mark it 추정.
+- `road.note`: set in 부천 and 용인, where no road has its own speed.
 - `commute.bus.stops`: up to 3 stops within 500 m, with weekday minutes between buses.
 - `commute.bus.stations`: rail stations one bus ride away, as `[station, minutes, route]`. Minutes include the walk, half the time between buses and the ride. The ride is an estimate: the route's published running time shared out over the distance between stops. The 8 quickest stations are kept, plus 삼성역, 강남역 and 종각역. Night, airport, tour and part-day buses are left out.
 - `road.near`: main roads within 2 km, in a straight line: 고속국도, 도시고속국도, 일반국도, and roads with 3 or more lanes in one direction.

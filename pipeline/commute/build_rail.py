@@ -36,7 +36,8 @@ def main(folder, output):
     ]
     platforms = {(station, trip.line) for trip in trips for station, _, _ in trip.stops}
     walks, usual = seoul.transfer_minutes(folder / "transfers.csv")
-    result = rail_json(BASIS, trips, walks, usual, seoul.station_coordinates(folder / "stations.csv", platforms))
+    result = rail_json(BASIS, trips, walks, usual, seoul.station_coordinates(folder / "stations.csv", platforms),
+                       regular.ESTIMATED_LINES)
 
     result = regular.without_unknown_intervals(result)
 
@@ -48,6 +49,7 @@ def main(folder, output):
     for line, count in sorted(Counter(trip.line for trip in trips).items()):
         print(f"{line}: {count} trains, {sum(l == line for _, l in platforms)} stations")
     print(f"{len(trips)} weekday trains, {len(result['stations'])} stations")
+    print(f"{sum(map(len, result['estimated']))} of {len(result['stations']) ** 2} trips rest on an estimated line")
     print(f"{len(assumed)} of {len(pairs)} transfers use the median of {usual:.1f} min: {assumed}")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")))

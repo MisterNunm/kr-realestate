@@ -9,7 +9,7 @@ import pytest
 from buildings.api import write_cache
 from pipeline.commute import build_bus, bus, enrich, national, national_roads, regular, seoul, seoul_bus, tago_bus
 from pipeline.commute.nearby import nearest_stations
-from pipeline.commute.rail import build_trips, headways, parse_time, rail_json, travel_minutes
+from pipeline.commute.rail import Trip, build_trips, headways, parse_time, rail_json, travel_minutes
 from pipeline.commute.roads import Link, Network
 
 
@@ -263,3 +263,12 @@ def test_incheon_and_gyeonggi_buses(tmp_path):
     assert both["routes"][1][2] == [3, 4, 5]
     assert tago_bus.speed_kind("직행좌석버스") == "광역" and tago_bus.speed_kind("마을버스") == "마을"
     assert not tago_bus.wanted({"routeno": "7000", "routetp": "공항리무진"})
+
+
+def test_trips_on_estimated_lines_are_marked():
+    def line(name, *stops):
+        return [Trip(("d", str(at)), name, "d", [(s, at + m, at + m) for s, m in stops]) for at in range(420, 900, 5)]
+
+    trips = line("진짜", ("a", 0), ("b", 10)) + line("추정선", ("b", 0), ("c", 7)) + line("느린", ("b", 0), ("d", 5))
+    out = rail_json("test", trips, {}, 1, dict.fromkeys("abcd", (37.5, 127.0)), {"추정선"})
+    assert out["estimated"] == [[2], [2], [], []]

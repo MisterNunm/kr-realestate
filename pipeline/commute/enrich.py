@@ -13,6 +13,7 @@ from pyproj import Transformer
 
 from .bus import Buses
 from .nearby import nearest_stations
+from .national_roads import NO_SPEEDS
 from .roads import Link, Network
 
 DESTINATIONS = ("삼성역", "강남역", "종각역")
@@ -21,6 +22,7 @@ ROAD_BASIS = (
     "속도 자료가 없는 도로(부천·용인 전체 포함)는 같은 이름이나 같은 등급 도로의 중앙값 적용. "
     "실시간 교통 상황, 회전 제한, 주차 시간은 반영되지 않음. 도로 거리는 직선거리."
 )
+NO_SPEEDS_NOTE = "이 지역은 도로별 속도 자료가 없어 도로 등급별 중앙값으로 추정한 시간입니다."
 BUS_BASIS = (
     "서울시 버스노선 자료와 국토교통부 TAGO 버스노선정보 기준. 배차간격은 평일. 버스 이용 시간은 추정이며 걷기와 평균 대기를 포함. "
     "서울 노선은 전체 운행시간을 정류소 사이 거리로 나누고, 운행시간 자료가 없는 인천·경기 노선은 같은 종류의 서울 버스 평균 속도 적용."
@@ -53,7 +55,10 @@ class Roads:
         ]
         if not near and all(d["peak"] is None and d["offpeak"] is None for d in drive):
             return None
-        return {"near": near, "drive": drive, "basis": ROAD_BASIS}
+        road = {"near": near, "drive": drive, "basis": ROAD_BASIS}
+        if any(self.network.links[i].id[:3] in NO_SPEEDS for i in self.network.access(x, y)):
+            road["note"] = NO_SPEEDS_NOTE
+        return road
 
 
 def bus_for(buses, building, walking):
