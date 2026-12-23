@@ -29,6 +29,7 @@ def closest_stations(lat, lng, stations, limit=3):
     found = []
     for station in stations:
         points = [(metres(lat, lng, l["lat"], l["lng"]), l["name"]) for l in station["lines"] if "lat" in l]
-        away, line = min(points, default=(metres(lat, lng, station["lat"], station["lng"]), station["lines"][0]["name"]))
+        first = station["lines"][0]["name"] if station["lines"] else None
+        away, line = min(points, default=(metres(lat, lng, station["lat"], station["lng"]), first))
         found.append((away, station["name"], line, [l["name"] for l in station["lines"]]))
     return [{"name": name, "line": line, "lines": lines, "m": round(away)} for away, name, line, lines in sorted(found)[:limit]]

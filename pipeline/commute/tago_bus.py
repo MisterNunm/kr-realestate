@@ -90,7 +90,15 @@ def forget_old(path):
 
 
 def collect(client, raw, limit=DAILY_LIMIT):
-    routes = route_list(client)
+    """(answers added, answers still missing). (0, None) when this machine gets no route list."""
+    try:
+        routes = route_list(client) if client.reachable() else {}
+    except ApiError as error:
+        print(error)
+        routes = {}
+    if not routes:
+        print("No route list from here, another machine has to try")
+        return 0, None
     print(f"{len(routes)} routes in {len(CITIES)} cities")
     write_cache(f"{raw}/tago-bus-list.jsonl.gz", dict.fromkeys(routes, 1))
     missing = added = 0
@@ -103,9 +111,12 @@ def collect(client, raw, limit=DAILY_LIMIT):
         after = len(cache.keys() & routes.keys())
         added, missing = added + after - before, missing + len(routes) - after
     print(f"{added} answers added, {missing} still missing")
-    if "GITHUB_OUTPUT" in os.environ:
-        with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-            print(f"more={'true' if added and missing else 'false'}", file=out)
+    return added, missing
+
+
+def outcome(added, missing):
+    """For the workflow: is there something to publish, and is another run useful?"""
+    return {"added": bool(added), "more": missing is None or bool(added and missing)}
 
 
 def without_lost_stops(stops):
@@ -158,4 +169,7 @@ def load(raw, speeds, log=print):
 if __name__ == "__main__":
     if len(sys.argv) > 2:
         CITIES = sys.argv[2].split(",")
-    collect(PatientClient(os.environ["DATA_GO_KR_KEY"]), sys.argv[1], *map(int, sys.argv[3:4]))
+    result = outcome(*collect(PatientClient(os.environ["DATA_GO_KR_KEY"]), sys.argv[1], *map(int, sys.argv[3:4])))
+    if "GITHUB_OUTPUT" in os.environ:
+        with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+            print(*(f"{name}={str(value).lower()}" for name, value in result.items()), sep="\n", file=out)

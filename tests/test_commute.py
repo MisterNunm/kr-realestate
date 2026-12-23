@@ -267,6 +267,22 @@ def test_incheon_and_gyeonggi_buses(tmp_path):
     assert not tago_bus.wanted({"routeno": "7000", "routetp": "공항리무진"})
 
 
+def test_bus_routes_go_on_when_a_machine_cannot_reach_the_api(tmp_path):
+    class Offline:
+        def reachable(self):
+            return True
+
+        def items(self, *args, **kwargs):
+            raise tago_bus.ApiError("no connection")
+
+    result = tago_bus.collect(Offline(), tmp_path)
+    assert tago_bus.outcome(*result) == {"added": False, "more": True}
+    assert not list(tmp_path.iterdir())
+    assert tago_bus.outcome(5, 3) == {"added": True, "more": True}
+    assert tago_bus.outcome(5, 0) == {"added": True, "more": False}
+    assert tago_bus.outcome(0, 3) == {"added": False, "more": False}
+
+
 def test_trips_on_estimated_lines_are_marked():
     def line(name, *stops):
         return [Trip(("d", str(at)), name, "d", [(s, at + m, at + m) for s, m in stops]) for at in range(420, 900, 5)]
@@ -306,6 +322,7 @@ def test_closest_station_uses_the_point_of_each_line():
     near = closest_stations(37.5, 127.0, stations)
     assert near[0] == {"name": "가역", "line": "1호선", "lines": ["1호선", "2호선"], "m": 88}
     assert near[1]["name"] == "나역" and near[1]["m"] == 11119
+    assert closest_stations(37.5, 127.0, [{**stations[1], "lines": []}])[0]["line"] is None
 
 
 def test_stations_without_trains_by_day_keep_their_line():
