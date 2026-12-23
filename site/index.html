@@ -28,6 +28,11 @@
 
 <div id="tab-targets" hidden>
   <form id="t-filters" class="filters" autocomplete="off">
+    <fieldset class="seg">
+      <legend>주택 유형</legend>
+      <label><input type="radio" name="type" value="apt" checked><span>아파트</span></label>
+      <label><input type="radio" name="type" value="offi"><span>오피스텔</span></label>
+    </fieldset>
     <label>시/도<select name="sido"><option>서울</option><option>경기</option><option>인천</option></select></label>
     <label>전용면적<select name="area"><option value="">전체</option></select></label>
     <label>준공<select name="built"><option value="">전체</option><option value="2020">2020년 이후</option><option value="2015">2015년 이후</option><option value="2010">2010년 이후</option><option value="2000">2000년 이후</option><option value="1990">1990년 이후</option></select></label>
@@ -39,7 +44,7 @@
     <label>통근 시간<select name="mins"><option value="">전체</option><option value="20">20분 이내</option><option value="30">30분 이내</option><option value="45">45분 이내</option><option value="60">60분 이내</option><option value="90">90분 이내</option></select></label>
     <button type="reset">초기화</button>
   </form>
-  <p class="pending">최근 12개월 아파트 매매의 면적별 중앙값으로 나눈 단지 수입니다. 해제된 거래는 빼고, 직거래는 포함합니다. 면적에 따라 한 단지가 여러 가격대에 들어갈 수 있습니다. 통근 시간은 추정을 포함합니다. 조건을 걸면 그 자료가 없는 단지는 빠집니다.</p>
+  <p class="pending">최근 12개월 매매의 면적별 중앙값으로 나눈 단지 수입니다. 해제된 거래는 빼고, 직거래는 포함합니다. 면적에 따라 한 단지가 여러 가격대에 들어갈 수 있습니다. 통근 시간은 추정을 포함합니다. 조건을 걸면 그 자료가 없는 단지는 빠집니다.</p>
   <p id="t-status" class="t-status" role="status"></p>
   <div class="tablewrap"><table id="t-grid" class="grid"></table></div>
   <section id="t-list" hidden aria-labelledby="t-title">
@@ -57,13 +62,17 @@
 
 <div id="tab-search">
 <form id="filters" class="filters" hidden autocomplete="off">
+  <fieldset class="seg">
+    <legend>주택 유형</legend>
+    <label><input type="radio" name="type" value="apt" checked><span>아파트</span></label>
+    <label><input type="radio" name="type" value="offi"><span>오피스텔</span></label>
+  </fieldset>
   <fieldset class="seg" id="f-deal">
     <legend>거래 유형</legend>
     <label><input type="radio" name="deal" value="trade"><span>매매</span></label>
     <label><input type="radio" name="deal" value="jeonse"><span>전세</span></label>
     <label><input type="radio" name="deal" value="wolse"><span>월세</span></label>
   </fieldset>
-  <label>주택 유형<select name="type"></select></label>
   <label>시/도<select name="sido"></select></label>
   <label>시/군/구<select name="region"></select></label>
   <label>동<select name="dong"></select></label>
