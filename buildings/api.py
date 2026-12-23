@@ -169,6 +169,9 @@ def smoke(client):
             "sigunguCd": "11680", "bjdongCd": "10300", "platGbCd": "0", "bun": "0012", "ji": "0000"})[:1],
         "표제부": lambda: client.items("BldRgstHubService/getBrTitleInfo", {
             "sigunguCd": "11680", "bjdongCd": "10100", "platGbCd": "0", "bun": "0604", "ji": "0000"})[:1],
+        "전유공용면적": lambda: client.body("BldRgstHubService/getBrExposPubuseAreaInfo", {
+            "sigunguCd": "11680", "bjdongCd": "10100", "platGbCd": "0", "bun": "0604", "ji": "0000",
+            "numOfRows": 8, "pageNo": 1}),
     }
     for name, check in checks.items():
         try:
