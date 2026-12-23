@@ -153,7 +153,7 @@ function buses(bus) {
   const name = (r) => (r.every == null ? r.name : `${r.name} (${r.every}분)`);
   return h('div', {}, h('br'), h('div', { class: 'tablewrap wrap' }, h('table', {},
     h('thead', {}, h('tr', {}, h('th', {}, '가까운 정류장'), h('th', { class: 'n' }, '도보'), h('th', {}, '버스와 평일 배차 간격'))),
-    h('tbody', {}, bus.stops.map((x) => h('tr', {}, h('td', {}, x.name), h('td', { class: 'n' }, `${x.walk}분`), h('td', {}, x.routes.map(name).join(', '))))))),
+    h('tbody', {}, bus.stops.map((x) => h('tr', {}, h('td', {}, x.name), h('td', { class: 'n' }, `${x.walk}분`), h('td', {}, x.routes.map((r, i) => [i ? ', ' : '', h('span', { class: 'keep' }, name(r))]))))))),
   bus.basis && h('p', { class: 'sub' }, bus.basis));
 }
 

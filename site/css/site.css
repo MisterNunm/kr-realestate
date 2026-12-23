@@ -90,6 +90,7 @@ th { font-weight: 500; color: var(--ink-2); }
 .tablewrap + .sub, form + .sub { margin-top: 8px; }
 .wrap td:first-child, .wrap td:last-child, .wrap th { white-space: normal; }
 .wrap td:first-child { min-width: 64px; }
+.keep, .wrap th.n { white-space: nowrap; }
 tr.cancelled td:not(:last-child) { text-decoration: line-through; color: var(--ink-2); }
 
 .chart { position: relative; margin-top: 12px; }
