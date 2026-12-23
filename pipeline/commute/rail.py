@@ -146,12 +146,23 @@ def headways(trips):
     return result
 
 
+def beside(trips, names):
+    """Each name with its line and neighbours, to help work out which station it is."""
+    found = {}
+    for trip in trips:
+        stops = [s[0] for s in trip.stops]
+        for i, name in enumerate(stops):
+            if name in names and (name not in found or 0 < i < len(stops) - 1):
+                found[name] = f"{trip.line}: {' > '.join(stops[max(0, i - 1):i + 2])}"
+    return found
+
+
 def rail_json(basis, trips, transfers, default_transfer, coordinates):
     """The data/commute/rail.json contract. Every station needs a coordinate."""
     stations, minutes = travel_minutes(trips, transfers, default_transfer)
     missing = [s for s in stations if s not in coordinates]
     if missing:
-        raise ValueError(f"no coordinates for {len(missing)} stations: {missing[:20]}")
+        raise ValueError(f"no coordinates for {len(missing)} stations: {beside(trips, missing)}")
     every = headways(trips)
     return {
         "basis": basis,
