@@ -1,8 +1,10 @@
 """All stations, trains and roads here are made up."""
 
+import json
+
 import pytest
 
-from pipeline.commute import seoul
+from pipeline.commute import enrich, seoul
 from pipeline.commute.nearby import nearest_stations
 from pipeline.commute.rail import build_trips, headways, parse_time, rail_json, travel_minutes
 from pipeline.commute.roads import Link, MainRoads, Network
@@ -112,3 +114,15 @@ def test_driving_respects_direction_and_missing_speeds():
     assert to_b[network.index["c"]] == float("inf")
     assert network.nearest_node(0, 501) is None
     assert MainRoads(links).near(500, 300) == [{"name": "큰길", "m": 300}]
+
+
+def test_enrich_leaves_buildings_without_a_coordinate_empty(tmp_path):
+    (tmp_path / "commute").mkdir()
+    (tmp_path / "complexes").mkdir()
+    (tmp_path / "commute" / "rail.json").write_text(json.dumps({"stations": [{"lat": 37.501, "lng": 127.0}]}))
+    file = tmp_path / "complexes" / "11680.json"
+    file.write_text(json.dumps({"complexes": [{"lat": 37.5, "lng": 127.0}, {"lat": None, "lng": None}]}))
+    enrich.main(tmp_path)
+    near, unknown = json.loads(file.read_text())["complexes"]
+    assert near["commute"] == {"stations": [[0, 2]]}
+    assert unknown["commute"] is None
