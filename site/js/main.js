@@ -200,8 +200,8 @@ async function ensure(code, type) {
   return map.get(code);
 }
 
-/** The 매수 후보 tab has its own 주택 유형 and always shows 매매. */
-const mode = () => (view === 'targets' ? { type: targets.type(), deal: 'trade' } : { type: state.type, deal: state.deal });
+/** The 가격별 검색 tab has its own 주택 유형 and 매매 or 전세. */
+const mode = () => (view === 'targets' ? { type: targets.type(), deal: targets.deal() } : { type: state.type, deal: state.deal });
 
 async function show(key, areaIndex) {
   const { type, deal } = mode();
