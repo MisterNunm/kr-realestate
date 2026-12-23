@@ -8,7 +8,7 @@ import pytest
 from pipeline.commute import enrich, national, seoul
 from pipeline.commute.nearby import nearest_stations
 from pipeline.commute.rail import build_trips, headways, parse_time, rail_json, travel_minutes
-from pipeline.commute.roads import Link, MainRoads, Network
+from pipeline.commute.roads import Link, Network
 
 
 def line(name, stations, first, every, count, hop=5):
@@ -102,19 +102,20 @@ def test_nearest_stations():
 
 
 def test_driving_respects_direction_and_missing_speeds():
-    nodes = {"a": (0, 0), "b": (1000, 0), "c": (2000, 0)}
-    links = [
-        Link("1", "a", "b", 1000, "큰길", True, [(0, 0), (1000, 0)]),
-        Link("2", "b", "c", 1000, "작은길", False, [(1000, 0), (2000, 0)]),
-        Link("3", "c", "b", 1000, "작은길", False, [(2000, 0), (1000, 0)]),
-    ]
-    network = Network(links, nodes)
-    to_c = network.minutes_to(network.index["c"], {"1": 30, "2": 60})
-    assert to_c[network.index["a"]] == pytest.approx(3)
-    to_b = network.minutes_to(network.index["b"], {"1": 30, "2": 60})
-    assert to_b[network.index["c"]] == float("inf")
-    assert network.nearest_node(0, 501) is None
-    assert MainRoads(links).near(500, 300) == [{"name": "큰길", "m": 300}]
+    network = Network([
+        Link("1", "큰길", True, [(0, 0), (1000, 0)]),
+        Link("2", "작은길", False, [(1010, 0), (2010, 0)]),
+        Link("3", "작은길", False, [(2010, 10), (1010, 10)]),
+    ])
+    costs = network.link_minutes({"1": 30, "2": 60})
+    to_east = network.times_to(2010, 0, costs)
+    assert network.drive(0, 0, costs, to_east) == 3
+    assert network.drive(500, 0, costs, to_east) == 2
+    to_west = network.times_to(0, 0, costs)
+    assert network.drive(2010, 0, costs, to_west) is None
+    assert network.drive(0, 5000, costs, to_east) is None
+    assert network.near(500, 300) == [{"name": "큰길", "m": 300}]
+    assert network.near(500, 5000) == []
 
 
 def test_enrich_leaves_buildings_without_a_coordinate_empty(tmp_path):

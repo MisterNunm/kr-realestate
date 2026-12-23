@@ -1,82 +1,110 @@
-"""Typical driving times and nearby main roads on the standard node-link network.
+"""Typical driving times and nearby main roads in 서울.
 
-Points are projected x, y in metres. Turn restrictions are not modelled.
+Points are x, y in metres (EPSG:5181). Turn restrictions are not modelled, and link ends
+within 20 m of each other count as one junction.
 """
 
 from collections import defaultdict
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.sparse import csr_matrix
-from scipy.sparse.csgraph import dijkstra
+from scipy.sparse import coo_matrix, csr_matrix
+from scipy.sparse.csgraph import connected_components, dijkstra
 from scipy.spatial import cKDTree
 
-MAX_ACCESS_METRES = 500
+JUNCTION_METRES = 20
+ACCESS_METRES = 700
+SAMPLE_METRES = 25
 
 
 @dataclass
 class Link:
     id: str
-    start: str
-    end: str
-    metres: float
     name: str
     main: bool
-    points: list  # [(x, y), ...]
+    points: list  # [(x, y), ...] in driving direction
+
+    @property
+    def metres(self):
+        steps = np.diff(np.array(self.points, dtype=float), axis=0)
+        return float(np.hypot(steps[:, 0], steps[:, 1]).sum())
+
+
+def sample(points):
+    """(x, y, share of the length already driven) about every 25 m along a line."""
+    points = np.array(points, dtype=float)
+    lengths = np.hypot(*np.diff(points, axis=0).T)
+    driven = np.concatenate([[0], np.cumsum(lengths)])
+    if driven[-1] == 0:
+        return np.array([[*points[0], 0.0]])
+    at = np.linspace(0, driven[-1], int(driven[-1] // SAMPLE_METRES) + 2)
+    return np.column_stack([np.interp(at, driven, points[:, 0]), np.interp(at, driven, points[:, 1]), at / driven[-1]])
 
 
 class Network:
-    def __init__(self, links, node_points):
-        """node_points maps node id to (x, y)."""
+    def __init__(self, links):
         self.links = links
-        self.nodes = sorted({n for link in links for n in (link.start, link.end)})
-        self.index = {n: i for i, n in enumerate(self.nodes)}
-        self.tree = cKDTree([node_points[n] for n in self.nodes])
+        ends = np.array([p for link in links for p in (link.points[0], link.points[-1])], dtype=float)
+        pairs = cKDTree(ends).query_pairs(JUNCTION_METRES, output_type="ndarray")
+        joined = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(len(ends), len(ends)))
+        self.size, label = connected_components(joined, directed=False)
+        self.starts, self.finishes = label[0::2], label[1::2]
+        samples = [(x, y, share, i) for i, link in enumerate(links) for x, y, share in sample(link.points)]
+        self.samples = np.array(samples)
+        self.tree = cKDTree(self.samples[:, :2])
+        self.main = [i for i, link in enumerate(links) if link.main and link.name]
 
-    def nearest_node(self, x, y):
-        """Node index, or None when no road is within 500 m."""
-        away, i = self.tree.query((x, y))
-        return int(i) if away <= MAX_ACCESS_METRES else None
+    def access(self, x, y):
+        """{link index: (metres away, share already driven)} for links about as close as the closest one."""
+        away, _ = self.tree.query((x, y))
+        if away > ACCESS_METRES:
+            return {}
+        best = {}
+        for row in self.tree.query_ball_point((x, y), away + JUNCTION_METRES):
+            sx, sy, share, i = self.samples[row]
+            metres = float(np.hypot(sx - x, sy - y))
+            if int(i) not in best or metres < best[int(i)][0]:
+                best[int(i)] = metres, share
+        return best
 
-    def minutes_to(self, target, speeds):
-        """Minutes from every node to one target node. speeds maps link id to km/h.
+    def link_minutes(self, speeds):
+        """Minutes per link, infinite where the speed is unknown, so no time rests on a guess."""
+        return np.array([
+            link.metres / 1000 / speeds[link.id] * 60 if speeds.get(link.id, 0) > 0 else np.inf
+            for link in self.links
+        ])
 
-        Links with no speed are left out, so a time never rests on a guessed speed.
-        """
-        fastest = {}
-        for link in self.links:
-            speed = speeds.get(link.id)
-            if not speed or speed <= 0:
-                continue
-            pair = self.index[link.end], self.index[link.start]  # reversed, to search from the target
-            cost = max(link.metres / 1000 / speed * 60, 1e-6)
-            fastest[pair] = min(cost, fastest.get(pair, np.inf))
-        size = len(self.nodes)
-        rows = [p[0] for p in fastest]
-        columns = [p[1] for p in fastest]
-        graph = csr_matrix((list(fastest.values()), (rows, columns)), shape=(size, size))
-        return dijkstra(graph, indices=target)
+    def times_to(self, x, y, costs):
+        """Minutes from the end of every link to the road beside x, y."""
+        size, arrive = self.size, self.size  # one extra node for the target
+        cheapest = {}
+        for i, cost in enumerate(costs):
+            if np.isfinite(cost):
+                pair = self.finishes[i], self.starts[i]  # reversed, to search from the target
+                cheapest[pair] = min(cost, cheapest.get(pair, np.inf))
+        for i, (_, share) in self.access(x, y).items():
+            if np.isfinite(costs[i]):
+                pair = arrive, self.starts[i]
+                cheapest[pair] = min(costs[i] * share, cheapest.get(pair, np.inf))
+        rows, columns = zip(*cheapest)
+        values = [max(v, 1e-6) for v in cheapest.values()]
+        graph = csr_matrix((values, (rows, columns)), shape=(size + 1, size + 1))
+        return dijkstra(graph, indices=arrive)[self.finishes]
 
-
-class MainRoads:
-    def __init__(self, links, spacing=50):
-        """Samples main roads every 50 m, so distances are within about 25 m."""
-        points, self.names = [], []
-        for link in links:
-            if not link.main or not link.name:
-                continue
-            for (x1, y1), (x2, y2) in zip(link.points, link.points[1:]):
-                steps = max(1, int(np.hypot(x2 - x1, y2 - y1) // spacing) + 1)
-                for t in np.linspace(0, 1, steps + 1):
-                    points.append((x1 + (x2 - x1) * t, y1 + (y2 - y1) * t))
-                    self.names.append(link.name)
-        self.tree = cKDTree(points) if points else None
+    def drive(self, x, y, costs, times):
+        """Minutes from the road beside x, y, or None."""
+        options = [costs[i] * (1 - share) + times[i] for i, (_, share) in self.access(x, y).items()]
+        best = min(options, default=np.inf)
+        return None if not np.isfinite(best) else max(1, round(float(best)))
 
     def near(self, x, y, within=2000, limit=3):
-        if self.tree is None:
-            return []
+        """Closest main roads in a straight line, within about 15 m."""
         closest = defaultdict(lambda: np.inf)
-        for i in self.tree.query_ball_point((x, y), within):
-            closest[self.names[i]] = min(closest[self.names[i]], np.hypot(*(self.tree.data[i] - (x, y))))
+        main = set(self.main)
+        for row in self.tree.query_ball_point((x, y), within):
+            sx, sy, _, i = self.samples[row]
+            if int(i) in main:
+                name = self.links[int(i)].name
+                closest[name] = min(closest[name], float(np.hypot(sx - x, sy - y)))
         ranked = sorted(closest.items(), key=lambda item: item[1])[:limit]
-        return [{"name": name, "m": int(round(away, -1))} for name, away in ranked]
+        return [{"name": name, "m": int(round(metres, -1))} for name, metres in ranked]
