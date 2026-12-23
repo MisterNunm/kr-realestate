@@ -172,6 +172,7 @@ test('매수 후보: named areas are taken out of their 시 or 구', () => {
   assert.equal(at('서울', '송파구', '장지동', '위례아이파크'), '위례');
   assert.equal(at('서울', '송파구', '장지동', '송파파인타운1단지'), '강남권');
   assert.equal(at('경기', '하남시', '학암동', null), '위례');
+  assert.equal(at('서울', '송파구', '거여동', '우성르보아 위례'), '강남권');
   assert.equal(at('경기', '성남시 분당구', '백현동', '백현마을5단지'), '동판교');
   assert.equal(at('경기', '성남시 분당구', '정자동', '가'), '분당');
   assert.equal(at('경기', '용인시 수지구', '상현동', '광교상떼빌파크뷰'), '상현지구');

@@ -31,9 +31,9 @@ function options(select, items, all, value) {
 
 /** Fills the dependent selects and drops choices that no longer exist. */
 function syncForm() {
-  const types = Object.keys(TYPE_NAMES).filter((t) => Object.keys(meta.coverage[t] ?? {}).length);
-  state.type = options(field.type, types.map((t) => [t, TYPE_NAMES[t]]), null, state.type);
-  const sidos = [...new Set(covered().map((r) => r.sido))];
+  if (!TYPE_NAMES[state.type]) state.type = DEFAULTS.type;
+  // A 시/도 stays on the list when this 주택 유형 has no data there, and the result says so.
+  const sidos = [...new Set(regions.filter((r) => Object.values(meta.coverage).some((x) => x[r.code])).map((r) => r.sido))];
   state.sido = options(field.sido, sidos.map((x) => [x, x]), '전체', state.sido);
   const inSido = covered().filter((r) => !state.sido || r.sido === state.sido).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   state.region = options(field.region, inSido.map((r) => [r.code, regionName(r)]), '전체', state.region);
@@ -43,7 +43,7 @@ function syncForm() {
   state.dong = options(field.dong, dongs.map((x) => [x, x]), state.region ? '전체' : '구 먼저 선택', state.dong);
   field.dong.disabled = !state.region;
   field.area.value = state.area || '';
-  for (const k of ['deal', 'q', 'min', 'max', 'rentMax', 'area', 'built', 'units', 'parking', 'dest', 'mins']) field[k].value = state[k];
+  for (const k of ['type', 'deal', 'q', 'min', 'max', 'rentMax', 'area', 'built', 'units', 'parking', 'dest', 'mins']) field[k].value = state[k];
   sort.value = state.sort;
   const extra = ['area', 'built', 'units', 'parking', 'dest', 'mins'].filter((k) => state[k] !== DEFAULTS[k]).length;
   $('extra').textContent = `${form.classList.contains('open') ? '조건 접기' : '조건 더 보기'}${extra ? ` (${extra}개 적용)` : ''}`;
@@ -54,11 +54,17 @@ function syncForm() {
 /** Says what the shown regions really cover, because collection starts at different months. */
 function showCoverage(scope, type = state.type) {
   const all = scope.map((r) => meta.coverage[type][r.code]);
-  if (!all.length) return;
+  if (!all.length) { $('coverage').textContent = ''; return; }
   const starts = [...new Set(all.map((x) => x.from))].sort();
   const to = all.map((x) => x.to).sort().at(-1);
   const deals = all.reduce((n, x) => n + x.trade + x.rent, 0);
   $('coverage').textContent = `${starts[0]} ~ ${to}${starts.length > 1 ? ' (지역마다 시작 시기 다름)' : ''} / 거래 ${count(deals)}건 / 갱신 ${new Date(meta.built_at).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}`;
+}
+
+/** Which 시/도 have data for a 주택 유형, said when the chosen one has none. */
+function noData(type) {
+  const has = [...new Set(regions.filter((r) => meta.coverage[type]?.[r.code]).map((r) => r.sido))];
+  return { sido: has[0], text: has.length ? `${TYPE_NAMES[type]} 자료는 ${has.join(', ')}만 있습니다.` : `${TYPE_NAMES[type]} 자료는 아직 없습니다.` };
 }
 
 async function pool(items, size, job) {
@@ -105,6 +111,7 @@ async function readyRail() {
 
 /** A filter stays off until the data behind it exists, so it can never silently hide everything. */
 async function syncAvailability(scope) {
+  if (!scope.length) { $('pending').hidden = true; return; }
   const all = scope.flatMap((r) => complexes().get(r.code));
   const hasCommute = all.some(hasTransit);
   // The station table is large, so it loads only once someone uses the commute filter.
@@ -159,6 +166,11 @@ function draw() {
   $('status').textContent = `${count(hits.length)}개 단지`;
   drawBlank();
   $('list').replaceChildren(...(hits.length ? hits.slice(0, limit).map(item) : [h('li', { class: 'empty' }, '조건에 맞는 단지가 없습니다. 조건을 줄여 보세요.')]));
+  if (!inScope().length) {
+    const none = noData(state.type);
+    $('list').replaceChildren(h('li', { class: 'empty' }, `${none.text} `,
+      none.sido && h('button', { type: 'button', onclick: () => { state = { ...state, sido: none.sido, region: '', dong: '' }; refresh(); } }, `${none.sido} 보기`)));
+  }
   $('more').hidden = hits.length <= limit;
   // Without coordinates a map has nothing to say, so the list takes the full width.
   const placed = inScope().some((r) => complexes().get(r.code).some((c) => c.lat != null));
@@ -188,8 +200,8 @@ async function ensure(code, type) {
   return map.get(code);
 }
 
-/** The 매수 후보 tab always shows 아파트 매매, whatever the search is set to. */
-const mode = () => (view === 'targets' ? { type: 'apt', deal: 'trade' } : { type: state.type, deal: state.deal });
+/** The 매수 후보 tab has its own 주택 유형 and always shows 매매. */
+const mode = () => (view === 'targets' ? { type: targets.type(), deal: 'trade' } : { type: state.type, deal: state.deal });
 
 async function show(key, areaIndex) {
   const { type, deal } = mode();
@@ -257,16 +269,18 @@ setupDetail(() => { open = null; saveHash(); });
 // Only a link pasted into this tab gets here, because saveHash never fires this event.
 addEventListener('hashchange', () => location.reload());
 
-async function loadSido(sido) {
-  const list = regionsFor(sido, regions.filter((r) => meta.coverage.apt?.[r.code]));
-  if (view === 'targets') showCoverage(list.filter((r) => r.sido === sido), 'apt');
+async function loadSido(sido, type) {
+  const list = regionsFor(sido, regions.filter((r) => meta.coverage[type]?.[r.code]));
+  const own = list.filter((r) => r.sido === sido);
+  if (view === 'targets') showCoverage(own, type);
+  if (!own.length) return { rows: [], regions: [], complexes: loaded[type], none: noData(type) };
   const [rows] = await Promise.all([
-    list.length ? loadSummary('apt', list.map((r) => r.code)) : [],
-    pool(list, 8, (r) => ensure(r.code, 'apt')),
+    loadSummary(type, list.map((r) => r.code)),
+    pool(list, 8, (r) => ensure(r.code, type)),
   ]);
   // A summary file holds a whole 시/도, so keep only the regions asked for.
   const codes = new Set(list.map((r) => r.code));
-  return { rows: rows.filter((x) => codes.has(x.region)), regions: list, complexes: loaded.apt };
+  return { rows: rows.filter((x) => codes.has(x.region)), regions: list, complexes: loaded[type] };
 }
 
 function showTab(next) {
