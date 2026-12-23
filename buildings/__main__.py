@@ -90,7 +90,7 @@ def collect(path, limit, minutes):
     from . import places, schools, sources  # needs requirements.txt
 
     def file(dataset):
-        name, raw = sources.portal_file(dataset, f"{folder}/sources")
+        name, raw = sources.portal_file(dataset)
         print(name)
         return raw
 
@@ -119,8 +119,14 @@ def collect(path, limit, minutes):
     spots = places.Places()
     if places.add_address_files(spots, folder):
         print("address file:", spots.apply(records, ("apt", "villa")))
-    shops = places.Places()
-    print("shops used:", places.add_shops(shops, file(sources.SHOPS)))
+    info = sources.portal_info(sources.SHOPS)
+    shops = places.Places.load(f"{folder}/shop-points.jsonl.gz", info[0])
+    if not shops:  # a new file four times a year, and a slow download
+        shops = places.Places()
+        used = places.add_shops(shops, sources.portal_file(sources.SHOPS, info)[1])
+        shops.save(f"{folder}/shop-points.jsonl.gz", info[0])
+        print(f"{info[0]}: {used} shops used")
+    print("shop points:", len(shops.points))
     check_places(records, shops)
     print("located by shops:", shops.apply(records, ("apt", "villa")))
 

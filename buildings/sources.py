@@ -4,7 +4,6 @@ import csv
 import http.cookiejar
 import io
 import json
-import os
 import re
 import time
 import urllib.error
@@ -61,31 +60,22 @@ def rows(raw):
             for row in csv.DictReader(io.StringIO(decode(raw), newline=""))]
 
 
-def portal_file(dataset, keep=None):
-    """Return (name, bytes) of the newest file of a data.go.kr dataset.
-
-    With `keep`, a second call in the same run reads the copy in that folder.
-    """
-    path = os.path.join(keep, dataset) if keep else None
-    if path and os.path.exists(path):
-        with open(path, "rb") as file:
-            name, raw = file.read().split(b"\n", 1)
-        return name.decode(), raw
+def portal_info(dataset):
+    """Return (name, attachment id, number) of the newest file of a data.go.kr dataset."""
     page = fetch(f"{PORTAL}/data/{dataset}/fileData.do").decode("utf-8")
     detail = re.search(rf"fn_fileDataDown\('{dataset}', *'([^']+)'", page)
     if not detail:
         raise RuntimeError(f"no download button on data.go.kr page {dataset}")
     info = json.loads(fetch(f"{PORTAL}/tcs/dss/selectFileDataDownload.do", {
         "publicDataPk": dataset, "publicDataDetailPk": detail[1]}))
-    raw = fetch(f"{PORTAL}/cmm/cmm/fileDownload.do", {
-        "atchFileId": info["atchFileId"], "fileDetailSn": info["fileDetailSn"],
-        "insertDataPrcus": "N"})
-    name = info["dataSetFileDetailInfo"]["dataNm"]
-    if path:
-        os.makedirs(keep, exist_ok=True)
-        with open(path, "wb") as file:
-            file.write(name.encode() + b"\n" + raw)
-    return name, raw
+    return info["dataSetFileDetailInfo"]["dataNm"], info["atchFileId"], info["fileDetailSn"]
+
+
+def portal_file(dataset, info=None):
+    """Return (name, bytes) of the newest file of a data.go.kr dataset."""
+    name, attachment, number = info or portal_info(dataset)
+    return name, fetch(f"{PORTAL}/cmm/cmm/fileDownload.do", {
+        "atchFileId": attachment, "fileDetailSn": number, "insertDataPrcus": "N"})
 
 
 def portal_standard(dataset):

@@ -3,7 +3,10 @@
 import collections
 import csv
 import glob
+import gzip
 import io
+import json
+import os
 import zipfile
 
 from .match import split_address
@@ -15,6 +18,28 @@ class Places:
 
     def __init__(self):
         self.points = {}
+
+    @classmethod
+    def load(cls, path, name):
+        """The saved points, if they were made from the file called `name`."""
+        if not os.path.exists(path):
+            return None
+        with gzip.open(path, "rt", encoding="utf-8") as file:
+            if json.loads(next(file)) != name:
+                return None
+            places = cls()
+            for line in file:
+                area, dong, jibun, lat, lng = json.loads(line)
+                places.points[area, dong, jibun] = [lat, lng, 1]
+        return places
+
+    def save(self, path, name):
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with gzip.open(path, "wt", encoding="utf-8") as file:
+            file.write(json.dumps(name, ensure_ascii=False) + "\n")
+            for key, (lat, lng, count) in self.points.items():
+                row = [*key, round(lat / count, 7), round(lng / count, 7)]
+                file.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
 
     def add(self, key, lat, lng):
         old = self.points.get(key)

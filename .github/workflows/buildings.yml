@@ -52,7 +52,7 @@ jobs:
       - name: Publish
         if: ${{ env.ON_MAIN == 'true' }}
         run: |
-          for name in buildings kapt-list; do
+          for name in buildings kapt-list shop-points; do
             [ ! -f "raw/$name.jsonl.gz" ] || gh release upload raw-data "raw/$name.jsonl.gz" --clobber
           done
           gh workflow run publish.yml --ref main

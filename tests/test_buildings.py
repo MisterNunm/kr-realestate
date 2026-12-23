@@ -186,6 +186,10 @@ class Capital(unittest.TestCase):
         self.assertEqual(places.add_shops(spots, file.getvalue()), 2)
         place = {"region": "11590", "dong": "가상동", "jibun": "1", "road": "없는길 3"}
         self.assertEqual(spots.find(place), (37.5, 126.951))
+        with tempfile.TemporaryDirectory() as folder:
+            spots.save(f"{folder}/p.gz", "2026 8월")
+            self.assertEqual(places.Places.load(f"{folder}/p.gz", "2026 8월").find(place), (37.5, 126.951))
+            self.assertIsNone(places.Places.load(f"{folder}/p.gz", "2026 11월"))
 
     def unit(self, ho, own, *shared):
         return [{"mgmBldrgstPk": ho, "hoNm": ho, "exposPubuseGbCd": "1", "etcPurps": "아파트", "area": own}] + [
