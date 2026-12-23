@@ -20,12 +20,23 @@ export function claim(taken, p, width, height = 24) {
   return true;
 }
 
+const tiles = () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+});
+
+/** A map of one building. `el` must be visible. On touch screens one finger scrolls the page, so only the buttons and a pinch zoom. */
+export function placeMap(el, c) {
+  const map = L.map(el, { scrollWheelZoom: false, dragging: !L.Browser.mobile }).setView([c.lat, c.lng], 16);
+  tiles().addTo(map);
+  const icon = L.divIcon({ className: 'pin price', html: h('b', {}, nameOf(c)), iconSize: null });
+  L.marker([c.lat, c.lng], { icon, alt: nameOf(c), interactive: false, keyboard: false }).addTo(map);
+  return map;
+}
+
 export function createMap(el, note, { onOpen, onRegion }) {
   const map = L.map(el).setView([37.55, 126.99], 11);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-  }).addTo(map);
+  tiles().addTo(map);
   const layer = L.layerGroup().addTo(map);
   const pins = new Map();
   let hits = [];

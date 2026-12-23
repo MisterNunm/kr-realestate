@@ -145,6 +145,22 @@ test('매수 후보: a price on the line belongs to the range that starts there'
   assert.deepEqual([49999, 50000, 69999, 70000, 80000, 100000, 149999, 150000].map(bandOf), [0, 1, 1, 2, 3, 4, 4, 5]);
 });
 
+test('세대수 and 주차 filters count buildings without a value and can let them in', () => {
+  const list = [
+    c({ name: 'a', units: { total: 600 }, parking: { total: 720, units: 600 } }),
+    c({ name: 'b', units: { total: 90 }, parking: null }),
+    c({ name: 'd', units: { total: 700 }, parking: null }),
+    c({ name: 'e', units: null, parking: null }),
+  ];
+  const go = (f) => search(list.map((_, i) => row(i, 0)), new Map([['1', list]]), { ...DEFAULTS, ...f });
+  const got = (f) => { const x = go(f); return [x.map((y) => y.b).sort(), x.blank]; };
+  assert.deepEqual(got({}), [[0, 1, 2, 3], 0]);
+  assert.deepEqual(got({ units: '500' }), [[0, 2], 1]);
+  assert.deepEqual(got({ units: '500', parking: '1' }), [[0], 2]);
+  assert.deepEqual(got({ units: '500', parking: '1', blank: '1' }), [[0, 2, 3], 2]);
+  assert.deepEqual(got({ parking: '1.5' }), [[], 3]);
+});
+
 test('매수 후보: every 서울 구 is in exactly one region', () => {
   const all = SEOUL_GROUPS.flatMap(([, parts]) => parts);
   assert.equal(all.length, 25);

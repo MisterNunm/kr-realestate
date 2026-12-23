@@ -2,11 +2,14 @@ import { $, h } from './dom.js';
 import { loadDeals, loadRail } from './data.js';
 import { commuteTo, findStation, hasTransit, KEY_STATIONS, nearestStation, tripTime } from './filter.js';
 import { priceChart } from './chart.js';
+import { placeMap } from './map.js';
 import { area, areaShort, count, DEAL_NAMES, distance, floorName, hasName, households, isoDate, money, nameOf, NONE, parking, schoolName, schoolSplit, TYPE_NAMES } from './format.js';
 
+const FIRST = 10;
 const PAGE = 50;
 const dialog = $('detail');
 let current = 0;
+let map = null;
 
 const fact = (label, value) => [h('dt', {}, label), h('dd', { class: value ? null : 'none' }, value || NONE)];
 const link = (label, href) => h('a', { href, target: '_blank', rel: 'noopener' }, label);
@@ -14,8 +17,13 @@ const naver = (q) => `https://search.naver.com/search.naver?query=${encodeURICom
 const kakao = (path) => `https://map.kakao.com/link/${path}`;
 
 export function setupDetail(onClose) {
-  dialog.addEventListener('close', () => { current++; onClose(); });
+  dialog.addEventListener('close', () => { current++; dropMap(); onClose(); });
   dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+}
+
+function dropMap() {
+  map?.remove();
+  map = null;
 }
 
 export async function openDetail({ c, b, region, type, coverage, deal, areaIndex, dest }) {
@@ -25,6 +33,10 @@ export async function openDetail({ c, b, region, type, coverage, deal, areaIndex
   const station = h('dd', { class: 'none' }, NONE);
   const deals = h('div', {}, h('p', { class: 'empty' }, '거래를 불러오는 중'));
 
+  const hasPoint = c.lat != null && c.lng != null;
+  const mapBox = h('div', { id: 'd-map' });
+
+  dropMap();
   dialog.replaceChildren(
     h('div', { class: 'd-head' },
       h('div', {}, h('h2', { id: 'd-name' }, nameOf(c)), h('p', { class: 'sub' }, `${TYPE_NAMES[type]} / ${address}`)),
@@ -32,11 +44,14 @@ export async function openDetail({ c, b, region, type, coverage, deal, areaIndex
     h('div', { class: 'd-body' },
       h('dl', { class: 'facts main' }, homeFacts(c), h('dt', {}, '가장 가까운 역'), station, busStop(c)),
       c.lat == null && h('p', { class: 'sub' }, '정확한 위치 자료가 없는 단지라 학교와 정류장을 표시하지 않습니다. 직접 확인: ',
-        link('학구도안내서비스', SCHOOL_ZONES), ' / ', link('카카오맵에서 주소로 보기', kakao(`search/${encodeURIComponent(address)}`))),
+        link('학구도안내서비스', SCHOOL_ZONES)),
       h('dl', { class: 'facts' },
         fact('준공', c.built && `${c.built}년`),
         fact('주차', parking(c.parking)),
         fact('면적', areaList(c))),
+      h('h3', {}, '위치'),
+      hasPoint ? [mapBox, c.point === 'shop' && h('p', { class: 'sub' }, '같은 주소의 상가 좌표라 건물 위치와 조금 다를 수 있습니다.')]
+        : h('p', { class: 'none' }, NONE, ' / ', link('카카오맵에서 주소로 보기', kakao(`search/${encodeURIComponent(address)}`))),
       h('h3', {}, '실거래가'), deals,
       h('h3', {}, '대중교통'), commuteBox,
       h('h3', {}, '도로와 운전 시간'), roads(c.road),
@@ -44,6 +59,7 @@ export async function openDetail({ c, b, region, type, coverage, deal, areaIndex
       h('p', { class: 'sub' }, '호가와 리뷰는 이 페이지에 모으지 않고 검색으로 연결합니다.')));
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
+  if (hasPoint) map = placeMap(mapBox, c);
 
   if (c.commute?.stations) {
     station.replaceChildren('불러오는 중');
@@ -113,52 +129,59 @@ function areaList(c) {
 
 function dealView(all, c, coverage, deal, areaIndex, host) {
   if (!all.length) return h('p', { class: 'empty' }, '수집 기간 안에 거래가 없습니다.');
-  const n = c.areas.map((_, i) => all.filter((d) => d.a === i).length);
-  const select = h('select', { onchange: draw }, c.areas.map((m2, i) => n[i] > 0 && h('option', { value: i }, `${area(m2, c.supply?.[i])} - ${count(n[i])}건`)));
-  const mode = h('select', { onchange: draw }, h('option', { value: 'sale' }, '매매와 전세'), h('option', { value: 'wolse' }, '월세'));
-  const wolseOnly = !all.some((d) => d.deal !== 'wolse' && (areaIndex == null || d.a === areaIndex));
-  if (deal === 'wolse' || wolseOnly) mode.value = 'wolse';
+  const kindsHere = Object.keys(DEAL_NAMES);
+  const n = Object.fromEntries(kindsHere.map((k) => [k, c.areas.map(() => 0)]));
+  for (const d of all) n[d.deal][d.a]++;
+  const has = (k) => (areaIndex == null ? n[k].some(Boolean) : n[k][areaIndex] > 0);
+  let kind = [deal, ...kindsHere].find((k) => n[k] && has(k)) ?? all[0].deal;
   // Without a chosen area, start with the one that has the most deals of this kind.
-  const inMode = c.areas.map((_, i) => all.filter((d) => d.a === i && (d.deal === 'wolse') === (mode.value === 'wolse')).length);
-  select.value = n[areaIndex] ? areaIndex : inMode.indexOf(Math.max(...inMode));
+  const options = c.areas.map((_, i) => kindsHere.some((k) => n[k][i]) && h('option', { value: i }));
+  const select = h('select', { onchange: draw }, options);
+  select.value = kindsHere.some((k) => n[k][areaIndex]) ? areaIndex : n[kind].indexOf(Math.max(...n[kind]));
+  const mode = h('fieldset', { class: 'seg' }, h('legend', {}, '거래 유형'), kindsHere.map((k) => h('label', {},
+    h('input', { type: 'radio', name: 'd-kind', value: k, checked: k === kind, onchange: () => { kind = k; draw(); } }), h('span', {}, DEAL_NAMES[k]))));
   const renewals = h('input', { type: 'checkbox', onchange: draw });
   const chart = h('div');
   const table = h('div');
 
   function draw() {
-    const kinds = mode.value === 'wolse' ? ['wolse'] : ['trade', 'jeonse'];
+    options.forEach((o, i) => { if (o) o.textContent = `${area(c.areas[i], c.supply?.[i])} - ${count(n[kind][i])}건`; });
+    // 매매 and 전세 share one chart, so that the gap between them shows. The table holds only the chosen kind.
+    const kinds = kind === 'wolse' ? ['wolse'] : ['trade', 'jeonse'];
     const shown = all.filter((d) => d.a === +select.value && kinds.includes(d.deal) && !(renewals.checked && d.renewal));
     chart.replaceChildren(priceChart(shown, kinds, coverage, (host.clientWidth || dialog.clientWidth - 48)));
-    table.replaceChildren(dealTable(shown, c));
+    table.replaceChildren(dealTable(shown.filter((d) => d.deal === kind), c, DEAL_NAMES[kind]));
   }
   draw();
   return h('div', {}, h('div', { class: 'controls' },
-    h('label', {}, '면적', select), h('label', {}, '거래 유형', mode),
-    h('label', { class: 'check' }, renewals, '갱신 계약 제외')), chart, table);
+    h('label', {}, '면적', select),
+    h('label', { class: 'check' }, renewals, '갱신 계약 제외')), chart, h('div', { class: 'controls' }, mode), table);
 }
 
-function dealTable(deals, c) {
-  if (!deals.length) return h('span');
+function dealTable(deals, c, name) {
+  if (!deals.length) return h('p', { class: 'empty' }, `이 면적의 ${name} 거래가 없습니다.`);
   const body = h('tbody');
-  const more = h('button', { type: 'button', onclick: add }, '더 보기');
+  const more = h('button', { type: 'button', class: 'more', onclick: add });
   let at = 0;
   function add() {
-    for (const d of deals.slice(at, at + PAGE)) {
+    const to = at + (at ? PAGE : FIRST);
+    for (const d of deals.slice(at, to)) {
       const notes = [d.cancelled && '해제', d.renewal && '갱신', d.direct && '직거래'].filter(Boolean).join(', ');
       body.append(h('tr', { class: d.cancelled ? 'cancelled' : null },
-        h('td', {}, isoDate(d.year, d.day)), h('td', {}, DEAL_NAMES[d.deal]),
+        h('td', {}, isoDate(d.year, d.day)),
         h('td', { class: 'n' }, d.deal === 'wolse' ? `${money(d.price)} / ${count(d.rent)}만` : money(d.price)),
         h('td', { class: 'n' }, floorName(d.floor)),
         h('td', { class: 'n' }, areaShort(c.areas[d.a])), h('td', {}, notes)));
     }
-    at += PAGE;
+    at = to;
     more.hidden = at >= deals.length;
+    more.textContent = `더보기 (남은 ${count(deals.length - at)}건)`;
   }
   add();
   const note = deals.some((d) => d.cancelled)
     && h('p', { class: 'sub' }, '해제된 거래 옆에 같은 금액의 거래가 있으면, 해제 뒤 다시 신고된 계약일 수 있습니다.');
   return h('div', {}, note, h('div', { class: 'tablewrap' }, h('table', {},
-    h('thead', {}, h('tr', {}, h('th', {}, '계약일'), h('th', {}, '유형'), h('th', { class: 'n' }, '금액'), h('th', { class: 'n' }, '층'), h('th', { class: 'n' }, '전용'), h('th', {}, '비고'))), body)), more);
+    h('thead', {}, h('tr', {}, h('th', {}, '계약일'), h('th', { class: 'n' }, '금액'), h('th', { class: 'n' }, '층'), h('th', { class: 'n' }, '전용'), h('th', {}, '비고'))), body)), more);
 }
 
 function commute(c, rail, dest) {

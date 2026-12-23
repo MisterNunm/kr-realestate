@@ -1,8 +1,8 @@
-import { nameOf, perUnit } from './format.js';
+import { households, nameOf, perUnit } from './format.js';
 
 export const DEFAULTS = {
   type: 'apt', deal: 'trade', sido: '서울', region: '', dong: '', q: '',
-  min: '', max: '', rentMax: '', area: '', built: '', parking: '', dest: '', mins: '', sort: 'recent',
+  min: '', max: '', rentMax: '', area: '', built: '', units: '', parking: '', blank: '', dest: '', mins: '', sort: 'recent',
 };
 
 // 전용면적 bands in ㎡: [from, below)
@@ -60,7 +60,8 @@ export const lastDate = (row, deal) => row[`${deal}_last_date`];
 
 /**
  * Returns one entry per building, holding the areas that match.
- * A building with an unknown value never passes a filter on that value.
+ * A building with an unknown value never passes a filter on that value, except that `f.blank` lets buildings without
+ * 세대수 or 주차 through. Those left out only for that reason are counted in `hits.blank`.
  */
 export function search(rows, complexesByRegion, f, rail = null) {
   const dest = rail && f.dest ? findStation(rail, f.dest) : -1;
@@ -69,6 +70,7 @@ export function search(rows, complexesByRegion, f, rail = null) {
   const max = f.max === '' ? null : f.max * 10000;
   const q = f.q.replace(/\s/g, '').toLowerCase();
   const found = new Map();
+  const blank = new Set();
 
   for (const row of rows) {
     if (f.region && row.region !== f.region) continue;
@@ -84,7 +86,10 @@ export function search(rows, complexesByRegion, f, rail = null) {
     if (f.dong && c.dong !== f.dong) continue;
     if (q && !`${nameOf(c)}${c.dong}`.replace(/\s/g, '').toLowerCase().includes(q)) continue;
     if (f.built && !(c.built >= +f.built)) continue;
-    if (f.parking && !(perUnit(c.parking) >= +f.parking)) continue;
+    const units = f.units ? households(c)?.total : null;
+    const cars = f.parking ? perUnit(c.parking) : null;
+    if (units != null && units < +f.units) continue;
+    if (cars != null && cars < +f.parking) continue;
     let trip = null;
     if (f.dest && f.mins) {
       trip = commuteTo(c, rail, dest);
@@ -92,6 +97,10 @@ export function search(rows, complexesByRegion, f, rail = null) {
     }
 
     const key = `${row.region}/${row.b}`;
+    if ((f.units && units == null) || (f.parking && cars == null)) {
+      blank.add(key);
+      if (!f.blank) continue;
+    }
     let hit = found.get(key);
     if (!hit) found.set(key, (hit = { key, region: row.region, b: row.b, c, trip, rows: [] }));
     hit.rows.push({ ...row, m2, price, date: lastDate(row, f.deal) });
@@ -102,7 +111,9 @@ export function search(rows, complexesByRegion, f, rail = null) {
     hit.rows.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.m2 - b.m2));
     hit.top = hit.rows[0];
   }
-  return hits.sort(SORTS[f.sort] ?? SORTS.recent);
+  hits.sort(SORTS[f.sort] ?? SORTS.recent);
+  hits.blank = blank.size;
+  return hits;
 }
 
 const tie = (a, b) => nameOf(a.c).localeCompare(nameOf(b.c), 'ko');
@@ -124,6 +135,6 @@ export function fromHash(hash) {
   const p = new URLSearchParams(hash.replace(/^#/, ''));
   const f = { ...DEFAULTS };
   for (const k of Object.keys(DEFAULTS)) if (p.has(k)) f[k] = p.get(k);
-  for (const k of ['min', 'max', 'rentMax', 'built', 'parking', 'mins']) if (f[k] !== '' && !(+f[k] >= 0)) f[k] = '';
+  for (const k of ['min', 'max', 'rentMax', 'built', 'units', 'parking', 'mins']) if (f[k] !== '' && !(+f[k] >= 0)) f[k] = '';
   return { f, open: p.get('id') };
 }

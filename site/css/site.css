@@ -79,6 +79,7 @@ main.with-map { grid-template-columns: minmax(380px, 5fr) 7fr; }
 
 .mapwrap { border-left: 1px solid var(--line); position: relative; }
 #map { height: 78vh; font: inherit; }
+#d-map { height: 280px; font: inherit; border: 1px solid var(--line); isolation: isolate; }
 #map-note { position: absolute; right: 0; top: 0; max-width: calc(100% - 56px); z-index: 500; background: #fff; padding: 4px 10px; font-size: 12px; color: var(--ink-2); }
 #map-note:empty { display: none; }
 /* Leaflet positions markers with transform, so centring uses the separate translate property. */
