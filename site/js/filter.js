@@ -21,6 +21,20 @@ export function findStation(rail, name) {
   return exact >= 0 ? exact : rail.stations.findIndex((s) => s.name === `${name}역`);
 }
 
+/** Straight-line metres between two places with lat and lng. */
+export function metres(a, b) {
+  const rad = Math.PI / 180;
+  const h = Math.sin(((b.lat - a.lat) * rad) / 2) ** 2
+    + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
+  return 2 * 6371008.8 * Math.asin(Math.sqrt(h));
+}
+
+/** The station closest in a straight line, or null when none is listed for this building. */
+export function nearestStation(c, rail) {
+  const all = (c.commute?.stations ?? []).map(([i]) => ({ ...rail.stations[i], m: metres(c, rail.stations[i]) }));
+  return all.length ? all.reduce((a, b) => (b.m < a.m ? b : a)) : null;
+}
+
 export const hasTransit = (c) => !!(c.commute?.stations?.length || c.commute?.bus?.stations?.length);
 
 /** Total minutes. Bus trips and lines without a timetable are estimates and say so beside the number. */

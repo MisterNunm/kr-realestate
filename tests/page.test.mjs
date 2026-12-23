@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { area, floorName, isoDate, money, nameOf, parking, supplyName } from '../site/js/format.js';
-import { commuteTo, DEFAULTS, findStation, fromHash, search, toHash, tripTime } from '../site/js/filter.js';
+import { area, floorName, isoDate, money, nameOf, parking, supplyName, distance, households } from '../site/js/format.js';
+import { commuteTo, DEFAULTS, findStation, fromHash, search, toHash, tripTime, nearestStation } from '../site/js/filter.js';
 import { median, monthly, niceTicks, tickDigits } from '../site/js/chart.js';
 import { exactOnly, pickDeals } from '../site/js/data.js';
 
@@ -120,4 +120,19 @@ test('nothing worked out from an estimated location is shown', () => {
   const c = { name: '가', lat: 37.5, lng: 127, school: { names: ['시험초'] }, commute: { stations: [[0, 5]] }, road: {}, parking: { total: 5 } };
   assert.equal(exactOnly(c), c);
   assert.deepEqual(exactOnly({ ...c, approx: true }), { name: '가', approx: true, lat: null, lng: null, school: null, commute: null, road: null, parking: { total: 5 } });
+});
+
+test('nearest station by straight line, with a readable distance', () => {
+  const rail = { stations: [{ name: '가', lat: 37.5, lng: 127 }, { name: '나', lat: 37.51, lng: 127 }] };
+  const near = nearestStation({ lat: 37.508, lng: 127, commute: { stations: [[0, 3], [1, 4]] } }, rail);
+  assert.equal(near.name, '나');
+  assert.equal(distance(near.m), '220m');
+  assert.equal(distance(1234), '1.2km');
+  assert.equal(nearestStation({ lat: 37.5, lng: 127, commute: { stations: [] } }, rail), null);
+});
+
+test('세대수 names its source and is never guessed', () => {
+  assert.deepEqual(households({ units: { total: 300, source: '가', date: '2026-01-01' }, parking: { units: 900 } }), { total: 300, other: null, basis: '가, 2026-01-01 기준' });
+  assert.deepEqual(households({ parking: { units: 900, source: '나' } }), { total: 900, other: null, basis: '나' });
+  assert.equal(households({ parking: null }), null);
 });

@@ -39,6 +39,15 @@ export const floorName = (f) => (f == null ? '-' : f < 0 ? `지하 ${-f}층` : `
 export const isoDate = (year, dayOfYear) =>
   new Date(Date.UTC(year, 0, dayOfYear)).toISOString().slice(0, 10);
 
+/** Household count with its source. The 단지 식별정보 count comes first, then the one behind the 주차 figure. */
+export function households(c) {
+  if (c.units?.total) return { total: c.units.total, other: c.units.other ?? null, basis: [c.units.source, c.units.date && `${c.units.date} 기준`].filter(Boolean).join(', ') };
+  if (c.parking?.units) return { total: c.parking.units, other: null, basis: c.parking.source ?? '' };
+  return null;
+}
+
+export const distance = (m) => (m < 1000 ? `${Math.round(m / 10) * 10}m` : `${(m / 1000).toFixed(1)}km`);
+
 export const perUnit = (p) => (p?.total != null && p.units > 0 ? p.total / p.units : null);
 
 export function parking(p) {

@@ -70,6 +70,10 @@ dialog::backdrop { background: rgb(20 32 26 / .45); }
 .d-body { padding: 0 24px 40px; }
 .d-body h3 { font-size: 15px; font-weight: 600; margin: 28px 0 10px; }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 18px 0 0; }
+.facts.main { border: 1px solid var(--green); padding: 14px 16px; gap: 12px 20px; }
+.facts.main dd { font-weight: 600; }
+.facts.main dd.none { font-weight: 400; }
+.facts.main .sub { display: block; font-weight: 400; }
 .facts dt { color: var(--ink-2); }
 .facts dd { margin: 0; }
 .none { color: var(--ink-2); }
@@ -120,4 +124,9 @@ footer { padding: 18px 20px 32px; border-top: 1px solid var(--line); font-size: 
   .bar, .list button { padding-inline: 16px; }
   dialog { border-left: 0; border-top: 4px solid var(--green); }
   .d-head, .d-body { padding-inline: 16px; }
+}
+
+@media (max-width: 600px) {
+  .facts.main { grid-template-columns: 1fr; gap: 0; }
+  .facts.main dd:not(:last-child) { margin-bottom: 12px; }
 }
