@@ -2,6 +2,9 @@ name: Collect 실거래가
 on:
   schedule:
     - cron: "17 18 * * *" # 03:17 in Korea, every day
+    # Some GitHub machines cannot reach data.go.kr. This second run gets a new one,
+    # and has nothing to fetch if the first run worked.
+    - cron: "17 21 * * *" # 06:17 in Korea
   push: # start right away when this file changes, including the first merge
     branches: [main]
     paths: [".github/workflows/collect.yml"]
