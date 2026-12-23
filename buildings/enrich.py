@@ -60,10 +60,10 @@ def record_year(record, built):
 def deal_counts(data):
     """12-month deals per (type, 시군구, building index), to weigh the match by use."""
     counts = collections.Counter()
-    for path in glob.glob(os.path.join(data, "summary", "*.json")):
+    for path in glob.glob(os.path.join(data, "summary", "*", "*.json")):
         with open(path, encoding="utf-8") as file:
             table = json.load(file)
-        kind = os.path.basename(path)[:-5]
+        kind = os.path.basename(os.path.dirname(path))
         columns = [i for i, name in enumerate(table["cols"]) if name.endswith("_n12")]
         for row in table["rows"]:
             counts[kind, row[0], row[1]] += sum(row[i] for i in columns)

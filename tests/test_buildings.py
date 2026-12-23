@@ -107,6 +107,15 @@ class Matching(unittest.TestCase):
         self.assertEqual(first["parking"]["total"], 120)
         self.assertIsNone(second["parking"])
 
+    def test_deal_counts_keep_types_apart(self):
+        table = {"cols": ["region", "complex", "sale_n12", "sale_avg"], "rows": [["11590", 0, 3, 9]]}
+        with tempfile.TemporaryDirectory() as folder:
+            for path in ("apt.json", "apt/11.json", "offi/11.json"):
+                os.makedirs(os.path.dirname(f"{folder}/summary/{path}"), exist_ok=True)
+                with open(f"{folder}/summary/{path}", "w") as file:
+                    json.dump(table, file)
+            self.assertEqual(enrich.deal_counts(folder), {("apt", "11590", 0): 3, ("offi", "11590", 0): 3})
+
 
 class Api(unittest.TestCase):
     def test_kapt(self):
