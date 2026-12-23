@@ -1,16 +1,15 @@
 """All rows here are made up."""
 
+import importlib.util
 import io
 import json
 import os
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 
-import io
-import zipfile
-
-from buildings import api, enrich, match, places, supply
+from buildings import api, enrich, match, offi, places, supply
 
 
 def id_row(number, address, name, road, kind="1", built="2003-12-26", units="100"):
@@ -115,6 +114,41 @@ class Matching(unittest.TestCase):
                 with open(f"{folder}/summary/{path}", "w") as file:
                     json.dump(table, file)
             self.assertEqual(enrich.deal_counts(folder), {("apt", "11590", 0): 3, ("offi", "11590", 0): 3})
+
+
+class Offi(unittest.TestCase):
+    def test_one_record_per_lot(self):
+        known = [{"region": "11590", "dong": "가상동", "bjd": "1159010500"}]
+        item = {"umdNm": "가상동", "jibun": "7", "offiNm": "하나 타워", "buildYear": "2010"}
+        with tempfile.TemporaryDirectory() as folder:
+            enrich.save(f"{folder}/offi-rent-11-2026.jsonl.gz", [{"region": "11590", "month": "202601", "items": [
+                item, item, {**item, "offiNm": "하나타워(주상복합)"}, {**item, "jibun": ""}]}])
+            records = offi.from_deals(folder, known)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["names"], ["하나 타워", "하나타워(주상복합)"])
+        self.assertEqual(api.lot_params(records[0])["bjdongCd"], "10500")
+        self.assertIsNotNone(enrich.Index(records).find("11590", {
+            "type": "offi", "dong": "가상동", "jibun": "7", "name": "하나타워", "built": 2010}))
+
+
+@unittest.skipUnless(importlib.util.find_spec("pyproj"), "needs buildings/requirements.txt")
+class AddressFile(unittest.TestCase):
+    def test_layout_and_what_is_kept(self):
+        def line(number, x="953900.0", y="1952000.0"):
+            return "|".join(["11590", "1", "1159010500", "서울특별시", "동작구", "가상동", "115903000001", "가상로",
+                             "0", number, "0", "", "06900", "", "0", "", x, y])
+        records = [{"region": "11590", "road": "가상로 1", "type": "apt", "lat": None, "lng": None, "dong": "", "jibun": None}]
+        with tempfile.TemporaryDirectory() as folder:
+            source, saved = f"{folder}/entrc_seoul.txt", f"{folder}/points.jsonl.gz"
+            with open(source, "w", encoding="cp949") as file:
+                file.write("\r\n".join([line("1"), line("2"), line("3", "", "")]))
+            spots = places.Places()
+            self.assertEqual(places.add_address_files(spots, [source]), 2)
+            spots.keep(records)
+            spots.save(saved, "x")
+            self.assertEqual(places.Places.load(saved, "x").apply(records), {"11": 1})
+        self.assertAlmostEqual(records[0]["lat"], 37.565, 2)
+        self.assertAlmostEqual(records[0]["lng"], 126.978, 2)
 
 
 class Api(unittest.TestCase):

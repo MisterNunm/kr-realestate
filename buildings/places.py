@@ -2,7 +2,6 @@
 
 import collections
 import csv
-import glob
 import gzip
 import io
 import json
@@ -57,6 +56,11 @@ class Places:
                 lat, lng, count = self.points[key]
                 return round(lat / count, 7), round(lng / count, 7)
         return None
+
+    def keep(self, records):
+        """Forget every road address that none of the records has."""
+        wanted = {(group(r["region"]), "road", r["road"]) for r in records if r["road"]}
+        self.points = {key: point for key, point in self.points.items() if key in wanted}
 
     def apply(self, records, only=("apt",)):
         found = collections.Counter()
@@ -119,16 +123,17 @@ ENTRANCE = ("시군구코드 출입구일련번호 법정동코드 시도명 시
             "건물부번 건물명 우편번호 건물용도분류명 건물군여부 관할행정동 X좌표 Y좌표").split()
 
 
-def add_address_files(places, folder):
-    """Read any 위치정보요약DB zip or txt named address* in the folder. Needs pyproj.
+def add_address_files(places, paths):
+    """Read 위치정보요약DB zip or txt files. Needs pyproj.
 
-    The layout is from memory, so a file that does not look like it stops the run.
+    The layout is that of the ministry's PDF of 2024-03-31. A file that does not look
+    like it stops the run. Buildings that are not public have no point and are skipped.
     """
     import pyproj
 
     to_wgs = pyproj.Transformer.from_crs(5179, 4326, always_xy=True).transform
     used = 0
-    for path in sorted(glob.glob(f"{folder}/address*")):
+    for path in paths:
         if path.lower().endswith(".zip"):
             archive = zipfile.ZipFile(path)
             streams = [text_lines(archive, n) for n in archive.namelist() if n.lower().endswith(".txt")]

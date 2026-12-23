@@ -24,12 +24,13 @@ K-apt's own Excel file is not used, because the site refuses automated downloads
 
 The 도로명주소 [위치정보요약DB](https://www.data.go.kr/data/15050410/fileData.do) would locate nearly every 단지.
 
-1. Download the 서울, 경기 and 인천 files from juso.go.kr. Zip files can stay zipped.
-2. Name them so that they start with `address`, for example `address-seoul.zip`.
-3. Add them to the [raw-data release](https://github.com/MisterNunm/kr-realestate/releases/tag/raw-data): Edit, drop the files, Update release. The release is public.
-4. Start "Collect 단지 정보" under Actions, or wait for the next night.
+The file is given out after an application on juso.go.kr, so do not add it to this public repo or its releases. Only the coordinates of our 단지 are published.
 
-The reader was written without a real file. If the layout differs, the run stops with a message that names the file.
+1. Get the full file (전체분) for 서울, 경기 and 인천, zip or txt. The monthly changes (변동분) are not needed.
+2. On a private machine, with `buildings.jsonl.gz` from the raw-data release in `raw/`, run `python -m buildings locate FILE...`. It needs `buildings/requirements.txt`.
+3. Commit the small `buildings/address-points.jsonl.gz` it writes. The next run uses it.
+
+The reader follows the layout PDF of 2024-03-31 and is not yet tested with a real file. If the layout differs, it stops with a message that names the file.
 
 ## Fields added to a complex
 
@@ -45,6 +46,8 @@ The reader was written without a real file. If the layout differs, the run stops
 - K-apt to 단지 in 경기 and 인천: 동 and name. A name inside the other name counts if the numbers agree and only one 단지 fits.
 - 실거래가 to 단지: same 지번 plus name or build year, then same 동 and name. If two fit, neither is used.
 - 화성 and parts of 인천 got new 시군구 codes in 2026. `buildings/regions.py` treats old and new codes as one place, and the 동 name tells them apart.
+- 오피스텔 have no public 단지 list. Their records come from the deals: one per lot, with the 주차 total of the whole lot from 건축물대장 and no household count.
+- 연립 and 다세대 are not covered.
 - Some records cover several joined 단지. `parking.units` is then the household count of the whole group, so spaces per household stay correct.
 
 ## Known limits
