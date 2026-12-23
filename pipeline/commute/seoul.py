@@ -124,8 +124,8 @@ def transfer_minutes(path):
     return walks, median(walks.values())
 
 
-def station_coordinates(path, platforms):
-    """(lat, lng) per station, averaged over its lines. platforms is a set of (station, line)."""
+def listed_points(path):
+    """{(name, line): (lat, lng)} as in the station file, also under new names."""
     listed = {}
     for row in read(path, "cp949"):
         line = LINE_OF_SECTION.get(row["호선"], row["호선"])
@@ -134,6 +134,17 @@ def station_coordinates(path, platforms):
         for (name, line), point in list(listed.items()):
             if name == old:
                 listed.setdefault((new, line), point)
+    return listed
+
+
+def line_points(path):
+    """{(station, line): (lat, lng)}"""
+    return {(station_name(name, line), line): point for (name, line), point in listed_points(path).items()}
+
+
+def station_coordinates(path, platforms):
+    """(lat, lng) per station, averaged over its lines. platforms is a set of (station, line)."""
+    listed = listed_points(path)
     found, elsewhere = defaultdict(list), defaultdict(list)
     for (name, line), point in listed.items():
         station = station_name(name, line)

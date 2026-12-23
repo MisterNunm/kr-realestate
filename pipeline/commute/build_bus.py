@@ -12,7 +12,8 @@ def joined(a, b):
     shift = len(a["stops"])
     return {"stops": a["stops"] + b["stops"],
             "routes": a["routes"] + [[name, every, [s + shift for s in order], times]
-                                     for name, every, order, times in b["routes"]]}
+                                     for name, every, order, times in b["routes"]],
+            "others": a["others"], "complete": b["complete"]}
 
 
 def main(folder, output, raw=None):

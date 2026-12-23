@@ -131,11 +131,12 @@ def headways(trips):
     """
     counts = defaultdict(lambda: defaultdict(lambda: [0, 0]))
     for trip in trips:
+        for here in trip.stops:
+            counts[here[0], trip.line]  # stations without trains in either period still get an entry
         for here in trip.stops[:-1]:
             for i, (begin, end) in enumerate((PEAK, OFFPEAK)):
                 if begin <= here[2] < end:
                     counts[here[0], trip.line][trip.direction][i] += 1
-        counts[trip.stops[-1][0], trip.line]  # a terminus with arrivals only still gets an entry
     result = {}
     for platform, directions in counts.items():
         values = []

@@ -3,6 +3,7 @@
 import json
 import sys
 from collections import Counter
+from datetime import date
 from pathlib import Path
 
 from . import national, regular, seoul
@@ -15,6 +16,8 @@ BASIS = (
     "인천2호선은 배차간격과 표정속도(32.5km/h), GTX-A는 국토교통부 발표 소요 시간과 출근시간 배차간격으로 계산한 추정. "
     "에버라인은 역별 시각과 배차간격 기준."
 )
+
+STATIONS_BASIS = "역 위치: 서울시 역사마스터 정보({} 기준). 거리는 단지 좌표에서 가장 가까운 노선의 역 좌표까지 잰 직선거리이며 출입구 기준이 아님."
 
 
 def main(folder, output):
@@ -39,6 +42,12 @@ def main(folder, output):
     result = rail_json(BASIS, trips, walks, usual, seoul.station_coordinates(folder / "stations.csv", platforms),
                        regular.ESTIMATED_LINES)
 
+    points = seoul.line_points(folder / "stations.csv")
+    for station in result["stations"]:
+        for line in station["lines"]:
+            if (station["name"], line["name"]) in points:
+                line["lat"], line["lng"] = points[station["name"], line["name"]]
+    result["stations_basis"] = STATIONS_BASIS.format(date.today())
     result = regular.without_unknown_intervals(result)
 
     lines_at = {}

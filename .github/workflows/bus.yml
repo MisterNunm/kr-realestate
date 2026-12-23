@@ -8,6 +8,7 @@ on:
         description: Set by the workflow when it starts itself again
         default: "1"
   push:
+    branches: [main, claude/project-thread-om1rma]
     paths: ["pipeline/commute/*bus.py", ".github/workflows/bus.yml"]
 permissions:
   contents: write # results are kept in a GitHub Release
@@ -17,7 +18,7 @@ concurrency:
 jobs:
   bus:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 90
     env:
       DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
       GH_TOKEN: ${{ github.token }}
@@ -30,16 +31,14 @@ jobs:
         with: {python-version: "3.13"}
       - run: pip install -q -r pipeline/commute/requirements.txt
       - run: python -m pytest -q tests/test_commute.py
-      - name: Publish 서울 before the long lookups, if there is nothing yet
+      - name: Publish what is known before the long lookups
         if: ${{ env.ON_MAIN == 'true' }}
         run: |
           mkdir -p raw
           gh release view raw-data --json assets --jq '.assets[].name' > have.txt
-          if ! grep -qx commute-bus.json.gz have.txt; then
-            python -m pipeline.commute.build_bus download out/commute-bus.json.gz
-            gh release upload raw-data out/commute-bus.json.gz --clobber
-          fi
           if grep -q '^tago-bus-' have.txt; then gh release download raw-data --dir raw --pattern "tago-bus-*"; fi
+          python -m pipeline.commute.build_bus download out/commute-bus.json.gz raw
+          gh release upload raw-data out/commute-bus.json.gz --clobber
       - name: Look up 인천 and 경기 routes
         id: lookup
         run: |
@@ -51,11 +50,11 @@ jobs:
         run: |
           gh release upload raw-data raw/tago-bus-*.jsonl.gz out/commute-bus.json.gz --clobber
           gh workflow run publish.yml --ref main
-      - name: Go on in a new run, eight times at most
+      - name: Go on in a new run, twenty times at most
         if: ${{ env.ON_MAIN == 'true' && steps.lookup.outputs.more == 'true' }}
         env:
           ATTEMPT: ${{ inputs.attempt || '1' }}
         run: |
-          if [ "$ATTEMPT" -lt 8 ]; then
+          if [ "$ATTEMPT" -lt 20 ]; then
             gh workflow run bus.yml --ref main -f attempt="$((ATTEMPT + 1))"
           fi
