@@ -1,0 +1,38 @@
+name: Build commute data
+on:
+  schedule:
+    - cron: "40 17 2 * *" # the 3rd of each month, 02:40 in Korea
+  workflow_dispatch:
+  push:
+    paths: ["pipeline/commute/**", "tests/test_commute.py", ".github/workflows/commute.yml"]
+permissions:
+  contents: write # results are kept in a GitHub Release
+concurrency:
+  group: commute-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  commute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -q -r pipeline/commute/requirements.txt
+      - run: python -m pytest -q tests/test_commute.py
+      - run: python -m pipeline.commute.build_rail download out/commute-rail.json
+      - run: python -m pipeline.commute.build_roads download out/commute-roads.json.gz
+      - run: python -m pipeline.commute.check out/commute-rail.json out/commute-roads.json.gz
+      - name: Publish
+        # Other branches only test and never publish.
+        if: ${{ github.ref == 'refs/heads/main' }}
+        run: |
+          gzip -k out/commute-rail.json
+          if ! gh release view raw-data > /dev/null 2>&1; then
+            gh release create raw-data --prerelease --title "Raw 실거래가 data" \
+              --notes "Public data as returned by the sources. Updated by the collect workflows."
+          fi
+          gh release upload raw-data out/commute-rail.json.gz out/commute-roads.json.gz --clobber
