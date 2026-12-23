@@ -232,7 +232,8 @@ class PipelineTest(unittest.TestCase):
         pairs = [(kind, sido) for kind, sidos in PHASES for sido in sidos]
         self.assertEqual(len(pairs), len(set(pairs)))
         self.assertEqual({k for k, _ in pairs}, {k for k, _ in api.SERVICES})
-        self.assertEqual({s for _, s in pairs}, {"11", "41", "28"})
+        self.assertEqual({s for k, s in pairs if k == "apt"}, {"11", "41", "28"})
+        self.assertEqual({s for k, s in pairs if k == "offi"}, {"11"})
 
     def test_nothing_to_publish(self):
         self.assertFalse(build.build(self.store, self.out, NOW, **QUIET))

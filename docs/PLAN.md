@@ -17,7 +17,7 @@ Window: contracts from 2017-01 to 2026-12.
 |---|---|---|---|---|---|
 | 1 | 서울 아파트 | 0.6M | 2.1M | 80 MB | 17 MB |
 | 2 | 경기/인천 아파트 | 1.75M | 3.5M | 150 MB | 32 MB |
-| 3 | 수도권 오피스텔 (upper limit) | 1.45M | 3.5M | 140 MB | 30 MB |
+| 3 | 서울 오피스텔 (upper limit) | 1.45M | 3.5M | 140 MB | 30 MB |
 | Total | | 3.8M | 9.1M | 370 MB | 80 MB |
 
 Real figures behind the estimates:
@@ -31,7 +31,7 @@ How the gaps were filled (assumptions):
 
 - Missing years are interpolated from neighbouring years. 2017-2019 서울 아파트 매매 assumes 55% of [all 서울 home sales](https://mods.go.kr/boardDownload.es?bid=11918&list_no=388839&seq=1).
 - 인천 전월세 is assumed to be 15-20% of 경기 or 서울+경기, because no count was found.
-- The phase 3 estimate was made for 오피스텔 and 연립다세대 together. 연립다세대 was dropped on 2026-12-23, so the real size will be smaller.
+- The phase 3 estimate was made for 오피스텔 and 연립다세대 in 서울, 경기 and 인천. On 2026-12-23 this was cut to 서울 오피스텔, so the real size is much smaller.
 - Bytes per row (매매 23, 전월세 31, gzipped 5 and 7) were measured on synthetic rows in the format of section 6, not on real API data. The phase 1 collector replaces them with real sizes.
 
 Even at double these estimates the site stays under 1 GB.
@@ -151,8 +151,8 @@ Parallel work depends on this. The build fails if the site passes 900 MB. Change
 **Phase 2 - 경기/인천 아파트, 10 years**
 - Same code with more region codes, plus wider commute and school coverage.
 
-**Phase 3 - 수도권 오피스텔**
-- Two more APIs, which still need approval. The collector starts by itself once they have it.
+**Phase 3 - 서울 오피스텔**
+- Two more APIs, approved on 2026-12-23. 경기 and 인천 are out of scope for 오피스텔.
 
 **Phase 4 - Extras**
 No official public API was found for 호가 or resident reviews, so the page links out per 단지 instead of collecting them.
