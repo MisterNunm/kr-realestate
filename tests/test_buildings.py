@@ -1,9 +1,11 @@
 """All rows here are made up."""
 
+import io
 import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from buildings import api, enrich, match
 
@@ -112,6 +114,19 @@ class Api(unittest.TestCase):
         self.assertEqual(records[0]["parking"], {
             "total": 110, "above": 20, "below": 90, "units": 100, "source": "K-apt"})
         self.assertIsNone(records[1]["parking"])
+
+    def test_busy_answers_are_tried_again(self):
+        busy = b'{"OpenAPI_ServiceResponse":{"cmmMsgHeader":{"returnReasonCode": "04"}}}'
+        limit = b"<returnReasonCode>22</returnReasonCode>"
+        good = b'{"response":{"header":{"resultCode":"00"},"body":{"item":{}}}}'
+        for answers, calls in (([busy, good], 2), ([limit, good], 1)):
+            with mock.patch("time.sleep"), mock.patch(
+                    "urllib.request.urlopen", side_effect=[io.BytesIO(a) for a in answers]) as opened:
+                try:
+                    api.Client("k").body("x", {})
+                except api.ApiError as error:
+                    self.assertIn("22", str(error))
+                self.assertEqual(opened.call_count, calls)
 
     def test_register(self):
         record = {"bjd": "1168010100", "jibun": "산12-3", "units": 20, "parking": None}

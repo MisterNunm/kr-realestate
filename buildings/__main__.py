@@ -30,10 +30,11 @@ def report(records):
 
 def add_api_parking(client, records, folder, limit, minutes):
     start = time.monotonic()
-    codes = [r["kapt"] for r in records if r.get("kapt")]
+    # 단지 without 주차 first. The rest only gain the 지상/지하 split.
+    codes = [r["kapt"] for r in sorted(records, key=lambda r: r["parking"] is not None) if r.get("kapt")]
     api.apply_kapt(records, api.fill(f"{folder}/kapt-11.jsonl.gz", codes,
                                      lambda code: api.kapt_detail(client, code), limit,
-                                     start + minutes * 30))
+                                     start + minutes * 30, workers=2))
     # Biggest 단지 first. 빌라 wait for phase 3 because there are 90,000 of them.
     missing = [r for r in records if r["type"] == "apt" and not r["parking"] and api.lot_params(r)]
     missing.sort(key=lambda r: -(r["units"] or 0))
