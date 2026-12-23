@@ -267,3 +267,8 @@ footer { padding: 18px 20px 32px; border-top: 1px solid var(--line); font-size: 
 .b-dlg { width: min(92vw, 560px); height: auto; max-height: 85vh; margin: auto; border-left: 1px solid var(--line); overflow: auto; padding: 18px; border: 1px solid var(--line); font: inherit; color: var(--ink); display: none; gap: 10px; align-content: start; }
 .b-dlg[open] { display: grid; }
 .b-dlg::backdrop { background: rgba(0, 0, 0, .4); }
+.b-perks { border: 0; padding: 0; display: grid; gap: 6px; }
+.b-perks legend { font-size: 12px; color: var(--ink-2); padding: 0; margin-bottom: 4px; }
+.perk { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; }
+.perk .sub { grid-column: 1 / -1; padding: 8px 10px; background: var(--wash); border-left: 3px solid var(--green); }
+.perk .info { width: 24px; min-width: 24px; height: 24px; padding: 0; border-radius: 50%; font-size: 12px; font-weight: 600; color: var(--green-dark); border-color: var(--green); }

@@ -11,7 +11,7 @@ import { TARGET_DEFAULTS, targets } from './targets.js';
 const PAGE = 50;
 const SAVED = 'kr-budget';
 const MONEY = {
-  buyer: 'none', home: 'family', kids: '0', newlywed: '', birth: '', cash: '', costs: '', assets: '', income: '', single: '', debts: '', interest: '',
+  buyer: 'none', first: '', modest: '', home: 'family', kids: '0', newlywed: '', birth: '', cash: '', costs: '', assets: '', income: '', single: '', debts: '', interest: '',
   type: 'variable', rate: '', years: '30', price: '',
 };
 const SIZE = 84; // ㎡, while no 단지 is chosen. The taxes only change above 85㎡.
@@ -38,7 +38,7 @@ export function readMoney(m) {
   const n = (x) => Math.max(0, +x || 0);
   const some = (x, times = 1) => (x === '' ? null : n(x) * times);
   return {
-    buyer: m.buyer, home: m.home, kids: +m.kids, newlywed: !!m.newlywed, birth: !!m.birth, type: m.type, years: +m.years,
+    buyer: m.buyer === 'none' ? (m.first ? 'first' : m.modest ? 'modest' : 'none') : m.buyer, home: m.home, kids: +m.kids, newlywed: !!m.newlywed, birth: !!m.birth, type: m.type, years: +m.years,
     cash: n(m.cash) * 10000, moving: n(m.costs) * 10000, assets: some(m.assets, 10000), income: n(m.income), single: some(m.single),
     // Without the interest of the other loans, their whole payment counts, which can only lower the result.
     debts: n(m.debts), interest: some(m.interest) ?? n(m.debts), rate: m.rate === '' ? averageRate(m.type) : n(m.rate),
@@ -72,11 +72,18 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
     Object.assign(m, saved);
     target = t;
   } catch { /* a blocked storage only means nothing is remembered */ }
+  // Older saved choices had 생애최초 and 서민·실수요자 in the 주택 보유 list.
+  if (m.buyer === 'first' || m.buyer === 'modest') { m[m.buyer] = true; m.buyer = 'none'; }
   if (!RULES.buyers[m.buyer]) m.buyer = MONEY.buyer;
   if (!RATE_TYPES[m.type]) m.type = MONEY.type;
 
-  form.elements.buyer.append(...Object.entries(RULES.buyers).map(([k, v]) => h('option', { value: k }, v.name)));
+  form.elements.buyer.append(...Object.entries(RULES.buyers).filter(([k]) => k !== 'first' && k !== 'modest').map(([k, v]) => h('option', { value: k }, v.name)));
   form.elements.type.append(...Object.entries(RATE_TYPES).map(([k, v]) => h('option', { value: k }, v.name)));
+  for (const b of form.querySelectorAll('.perk .info')) b.addEventListener('click', () => {
+    const note = b.nextElementSibling;
+    note.hidden = !note.hidden;
+    b.setAttribute('aria-expanded', String(!note.hidden));
+  });
   // The same filters as in 가격별 검색, so a new choice there shows up here too.
   for (const k of SHARED) {
     const label = $('t-filters').elements[k].closest('label').cloneNode(true);
@@ -114,7 +121,7 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
 
   function drawLoan() {
     const p = readMoney(m);
-    const buyer = RULES.buyers[m.buyer];
+    const buyer = RULES.buyers[p?.buyer ?? m.buyer];
     $('b-note').textContent = buyer.note ?? '';
     $('b-note').hidden = !buyer.note;
     $('b-result').hidden = !p;
