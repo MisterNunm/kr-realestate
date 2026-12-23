@@ -1,22 +1,12 @@
 name: Commute diagnostics
 on: {push: {branches: [claude/project-thread-om1rma], paths: [tmpdiag/**]}}
-permissions: {contents: read, actions: read}
+permissions: {contents: read}
 jobs:
-  areas:
+  rail:
     runs-on: ubuntu-latest
-    env: {GH_TOKEN: "${{ github.token }}"}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.13"}
       - run: pip install -q -r pipeline/commute/requirements.txt
-      - run: mkdir d && gh run download 51242634280 -n speeds-4 --dir d/a
-      - run: python tmpdiag/areas.py
-  bus:
-    strategy: {matrix: {n: [1, 2, 3, 4]}}
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v4
-      - run: python3 -u tmpdiag/bus.py
-        env: {KEY: "${{ secrets.DATA_GO_KR_KEY }}"}
+      - run: python tmpdiag/rail.py
