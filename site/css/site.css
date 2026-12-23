@@ -272,3 +272,6 @@ footer { padding: 18px 20px 32px; border-top: 1px solid var(--line); font-size: 
 .perk { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; }
 .perk .sub { grid-column: 1 / -1; padding: 8px 10px; background: var(--wash); border-left: 3px solid var(--green); }
 .perk .info { width: 24px; min-width: 24px; height: 24px; padding: 0; border-radius: 50%; font-size: 12px; font-weight: 600; color: var(--green-dark); border-color: var(--green); }
+.b-result h3:first-child { font-size: 22px; color: var(--green-dark); }
+.b-result .how { font-size: 13px; color: var(--ink-2); }
+.b-result .warn { font-size: 13px; padding: 8px 10px; background: #fff7ed; border-left: 3px solid #b45309; color: var(--warn-ink); }

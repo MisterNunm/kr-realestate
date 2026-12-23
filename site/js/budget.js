@@ -169,6 +169,8 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
     const c = b.costs;
     return [
       h('h3', {}, !asked ? `최고 집값 ${won(b.price)}` : b.ok ? `목표 집값 ${money(b.price)}, 살 수 있습니다` : `목표 집값까지 ${won(Math.ceil(b.short))} 모자랍니다`),
+      !asked && h('p', { class: 'how' }, `현금 ${won(p.cash)}${p.moving > 0 ? ` 중 이사비 등 ${won(p.moving)}을 빼고 ${won(Math.max(0, p.cash - p.moving))}이 남습니다` : ''}. 여기에 대출 ${won(used)}을 더한 돈으로 집값 ${won(b.price)}과 취득세, 중개보수 ${won(b.costs.total)}을 냅니다.`),
+      !asked && p.moving > 0 && p.moving >= p.cash * 0.25 && h('p', { class: 'warn' }, `이사비 등이 현금의 ${Math.round((p.moving / p.cash) * 100)}%를 차지합니다. 이 칸은 억원 단위라 1을 넣으면 1억원입니다. 비용이 없다면 비워 두세요.`),
       asked && !b.ok && h('p', {}, `은행 대출로 살 수 있는 최고 집값은 ${won(best)}입니다. 이 집을 사려면 현금이 ${won(Math.ceil(p.cash + b.short))} 있어야 합니다.`),
       b.total > 0 && h('div', { class: 'funds', role: 'img', 'aria-label': `현금 ${won(cash)}, 대출 ${won(used)}, 부족 ${won(b.short)}` }, part('cash', cash), part('loan', used), part('short', b.short)),
       h('ul', { class: 'b-legend' }, h('li', {}, h('i', { class: 'cash' }), `현금 ${won(cash)}`), h('li', {}, h('i', { class: 'loan' }), `대출 ${won(used)}`), b.short > 0 && h('li', {}, h('i', { class: 'short' }), `부족 ${won(Math.ceil(b.short))}`)),
