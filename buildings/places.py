@@ -77,6 +77,24 @@ class Places:
         return dict(found)
 
 
+def apply_same_address(records):
+    """A record without a point takes that of a record with the same road address in the same 동.
+
+    These are 단지 on two lots, and deals filed under the 시군구 next door.
+    """
+    known = {}
+    for record in records:
+        if record["lat"] and record["road"]:
+            known.setdefault((record["region"][:2], record["dong"], record["road"]), record)
+    count = 0
+    for record in records:
+        same = not record["lat"] and known.get((record["region"][:2], record["dong"], record["road"]))
+        if same:
+            record.update(lat=same["lat"], lng=same["lng"], point=same["point"])
+            count += 1
+    return count
+
+
 def metres(a, b):
     return math.hypot((a[0] - b[0]) * 111_000, (a[1] - b[1]) * 88_000)
 
