@@ -28,11 +28,11 @@ test('basement floors', () => {
   assert.equal(floorName(null), '-');
 });
 
-test('평형 only when 공급면적 is known, address for a 빌라 without a name', () => {
+test('평형 only when 공급면적 is known, address for a building without a name', () => {
   assert.equal(supplyName(112.4), '34평형');
   assert.equal(supplyName(null), null);
   assert.equal(nameOf({ name: null, dong: '시험동', jibun: '12-3' }), '시험동 12-3');
-  assert.equal(nameOf({ name: '시험빌라', dong: '시험동', jibun: '12-3' }), '시험빌라');
+  assert.equal(nameOf({ name: '시험오피스텔', dong: '시험동', jibun: '12-3' }), '시험오피스텔');
 });
 
 test('parking says nothing when the total is unknown', () => {
