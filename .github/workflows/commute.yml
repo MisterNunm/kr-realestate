@@ -59,6 +59,7 @@ jobs:
           mv "$(ls speeds/*/speeds.csv.gz | head -1)" download/speeds.csv.gz
       - run: python -m pipeline.commute.build_rail download out/commute-rail.json
       - run: python -m pipeline.commute.build_roads download out/commute-roads.json.gz
+      - run: python -m pipeline.commute.build_bus download out/commute-bus.json.gz
       - run: python -m pipeline.commute.check out/commute-rail.json out/commute-roads.json.gz
       - name: Publish
         # Other branches only test and never publish.
@@ -69,4 +70,4 @@ jobs:
             gh release create raw-data --prerelease --title "Raw 실거래가 data" \
               --notes "Public data as returned by the sources. Updated by the collect workflows."
           fi
-          gh release upload raw-data out/commute-rail.json.gz out/commute-roads.json.gz --clobber
+          gh release upload raw-data out/commute-rail.json.gz out/commute-roads.json.gz out/commute-bus.json.gz --clobber

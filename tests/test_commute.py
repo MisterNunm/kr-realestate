@@ -6,7 +6,7 @@ from datetime import time
 
 import pytest
 
-from pipeline.commute import enrich, national, national_roads, seoul
+from pipeline.commute import bus, enrich, national, national_roads, seoul, seoul_bus
 from pipeline.commute.nearby import nearest_stations
 from pipeline.commute.rail import build_trips, headways, parse_time, rail_json, travel_minutes
 from pipeline.commute.roads import Link, Network
@@ -197,3 +197,22 @@ def test_roads_on_a_building(tmp_path):
     first = road["drive"][0]
     assert (first["to"], first["peak"], first["offpeak"]) == ("삼성역", 1, 1)
     assert enrich.Roads(path, stations).describe(37.9, 127.0) is None
+
+
+def test_bus_to_station_and_grouped_stops():
+    stations = [{"name": n, "lat": 37.5, "lng": lng} for n, lng in (("가역", 127.03), ("나역", 127.06))]
+    data = {
+        "stops": [["집앞", 37.5, 127.0], ["집앞", 37.5003, 127.0], ["가역앞", 37.5, 127.03], ["나역앞", 37.5, 127.06]],
+        "routes": [["1", 10, [0, 2, 3], [0, 12, 60]], ["2", None, [1, 0], [0, 1]], ["3", 4, [3, 2, 1], [0, 5, 10]]],
+    }
+    found = bus.Buses(data, stations, {"나역"}).describe(37.5, 127.0)
+    assert found["stops"] == [{"name": "집앞", "walk": 1, "routes": [
+        {"name": "3", "every": 4}, {"name": "1", "every": 10}, {"name": "2", "every": None}]}]
+    assert found["stations"] == [[0, 1 + 5 + 12 + 1, "1"]]  # 나역 is more than 45 minutes away
+    assert bus.Buses(data, stations, set()).describe(37.6, 127.0) is None
+
+
+def test_seoul_bus_filters_and_times():
+    assert seoul_bus.minutes_along([(37.5, 127.0), (37.5, 127.01), (37.5, 127.03)], 30) == [0, 10, 30]
+    assert seoul_bus.commuter("143") and not seoul_bus.commuter("N16") and not seoul_bus.commuter("8762퇴근")
+    assert seoul_bus.runs_all_day("04:00", "00:10") and not seoul_bus.runs_all_day("03:50", "05:00")

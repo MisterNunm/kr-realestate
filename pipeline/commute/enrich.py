@@ -1,6 +1,6 @@
 """Adds commute and road to every building with a coordinate.
 
-python -m pipeline.commute.enrich <site/data folder> [<roads .json.gz>]
+python -m pipeline.commute.enrich <site/data folder> [<roads .json.gz> [<bus .json.gz>]]
 Run after buildings enrich, which fills lat and lng, and after build_rail.
 """
 
@@ -11,6 +11,7 @@ from pathlib import Path
 
 from pyproj import Transformer
 
+from .bus import Buses
 from .nearby import nearest_stations
 from .roads import Link, Network
 
@@ -18,6 +19,10 @@ DESTINATIONS = ("삼성역", "강남역", "종각역")
 ROAD_BASIS = (
     "표준노드링크(2026-12) 도로망과 국토교통부 링크별 평균 택시속도(2025년) 기준 추정. 혼잡 17-19시, 낮 10-16시의 요일 구분 없는 평균이며 "
     "실시간 교통 상황, 회전 제한, 주차 시간은 반영되지 않음. 도로 거리는 직선거리."
+)
+BUS_BASIS = (
+    "서울시 버스노선 자료(매월 갱신) 기준. 배차간격은 평일. 버스 이용 시간은 노선 전체 운행시간을 정류소 사이 거리로 "
+    "나눈 추정이며 걷기와 평균 대기를 포함."
 )
 
 
@@ -50,12 +55,25 @@ class Roads:
         return {"near": near, "drive": drive, "basis": ROAD_BASIS}
 
 
-def main(data, roads=None):
+def bus_for(buses, building, walking):
+    """The commute.bus field, without stations that are as quick to reach on foot."""
+    found = buses.describe(building["lat"], building["lng"])
+    if not found:
+        return None
+    on_foot = dict(walking)
+    found["stations"] = [s for s in found["stations"] if s[1] < on_foot.get(s[0], float("inf"))]
+    return {**found, "basis": BUS_BASIS}
+
+
+def main(data, roads=None, bus=None):
     data = Path(data)
     stations = json.loads((data / "commute" / "rail.json").read_text(encoding="utf-8"))["stations"]
     roads = Roads(roads, stations) if roads else None
-    total = placed = near = driven = 0
-    for path in sorted((data / "complexes").glob("*.json")):
+    if bus:
+        with gzip.open(bus, "rt", encoding="utf-8") as file:
+            bus = Buses(json.load(file), stations, DESTINATIONS)
+    total = placed = near = driven = bused = 0
+    for path in sorted((data / "complexes").rglob("*.json")):
         content = json.loads(path.read_text(encoding="utf-8"))
         for building in content["complexes"]:
             total += 1
@@ -66,11 +84,15 @@ def main(data, roads=None):
             found = nearest_stations(building["lat"], building["lng"], stations)
             near += bool(found)
             building["commute"] = {"stations": found}
+            if bus:
+                building["commute"]["bus"] = bus_for(bus, building, found)
+                bused += building["commute"]["bus"] is not None
             if roads:
                 building["road"] = roads.describe(building["lat"], building["lng"])
                 driven += bool(building["road"] and building["road"]["drive"][0]["peak"])
         path.write_text(json.dumps(content, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"{total} buildings, {placed} with a coordinate, {near} with a station within 2 km, {driven} with driving times")
+    print(f"{total} buildings, {placed} with a coordinate, {near} with a station within 2 km, {driven} with driving times, "
+          f"{bused} with a bus stop within 500 m")
 
 
 if __name__ == "__main__":
