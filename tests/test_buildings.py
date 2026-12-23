@@ -373,17 +373,34 @@ class Capital(unittest.TestCase):
 class Facilities(unittest.TestCase):
     def test_road_address_and_spread(self):
         rows = [
-            ("11680", "서울특별시 강남구 테헤란로 12 (역삼동)", "37.5000", "127.0300"),
-            ("11680", "서울특별시 강남구 테헤란로 12", "37.5002", "127.0302"),
-            ("11680", "서울특별시 강남구 선릉로 5", "37.5000", "127.0300"),
-            ("11680", "서울특별시 강남구 선릉로 5", "37.5100", "127.0400"),
-            ("11680", "주소 없음", "37.5", "127.03"),
-            ("11680", "서울특별시 강남구 논현로 7", "x", "127.03"),
+            ("11680", "서울특별시 강남구 테헤란로 12 (역삼동)", "37.5000", "127.0300", "", ""),
+            ("11680", "서울특별시 강남구 테헤란로 12", "37.5002", "127.0302", "", ""),
+            ("11680", "서울특별시 강남구 선릉로 5", "37.5000", "127.0300", "", ""),
+            ("11680", "서울특별시 강남구 선릉로 5", "37.5100", "127.0400", "", ""),
+            ("11680", "주소 없음", "37.5", "127.03", "", ""),
+            ("11680", "서울특별시 강남구 논현로 7", "x", "127.03", "", ""),
         ]
         found = facilities.collect(rows).points
         self.assertEqual(list(found), [(places.group("11680"), "road", "테헤란로 12")])
         lat, lng, count = found[next(iter(found))]
         self.assertAlmostEqual(lat / count, 37.5001, places=4)
+
+    def test_names(self):
+        def record(name, bjd="1168010100", lat=None):
+            return {"type": "apt", "region": bjd[:5], "bjd": bjd, "names": [name], "lat": lat, "lng": None}
+        rows = [("11680", "", "37.5", "127.03", "1168010100", "한강마을 아파트"),
+                ("11680", "", "37.5001", "127.0301", "1168010100", "한강마을아파트"),
+                ("11680", "", "37.6", "127.1", "1168010100", "둘이 같은 아파트"),
+                ("11680", "", "37.7", "127.2", "1168010100", "다른동 아파트")]
+        known = facilities.collect(rows)
+        one, twin, other, twin2 = record("한강"), record("둘이 같은 아파트"), record("다른동아파트", "1168010200"), record("둘이 같은 아파트")
+        self.assertEqual(facilities.apply_names(known, [one, other]), {})  # "한강" is not the whole name
+        one["names"] = ["한강마을아파트"]
+        self.assertEqual(facilities.apply_names(known, [one, other]), {"11": 1})
+        self.assertAlmostEqual(one["lat"], 37.50005, places=4)
+        self.assertEqual(one["point"], "facility")
+        self.assertIsNone(other["lat"])  # same name, other 법정동
+        self.assertEqual(facilities.apply_names(known, [twin, twin2]), {})  # two 단지 with the name
 
 
 if __name__ == "__main__":
