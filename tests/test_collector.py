@@ -202,6 +202,13 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(len(self.read("summary/offi/11.json")["rows"]), 2)
         self.assertEqual(len(self.read("deals/offi/rent/11140/2025.json")["r"]), 12)
 
+    def test_one_type_only(self):
+        fake = FakeApi()
+        with mock.patch.object(collect, "PHASES", [("apt", ["11"]), ("offi", ["11"])]):
+            collect.collect(api.Client("k", fake), self.store, TODAY, home="offi", **QUIET)
+        self.assertTrue(list(self.store.read(("offi", "rent"), "11", 2025)))
+        self.assertFalse(list(self.store.read(("apt", "rent"), "11", 2025)))
+
     def test_phases_cover_everything_once(self):
         pairs = [(kind, sido) for kind, sidos in PHASES for sido in sidos]
         self.assertEqual(len(pairs), len(set(pairs)))

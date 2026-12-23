@@ -5,4 +5,4 @@ if [ "$ATTEMPT" -ge 15 ]; then
   exit 1
 fi
 echo "::notice::Run $ATTEMPT did not finish, starting another one"
-gh workflow run collect.yml --ref "$GITHUB_REF_NAME" -f attempt=$((ATTEMPT + 1)) -f smoke_only="${SMOKE_ONLY:-false}"
+gh workflow run collect.yml --ref "$GITHUB_REF_NAME" -f type="${TYPE:-all}" -f attempt=$((ATTEMPT + 1)) -f smoke_only="${SMOKE_ONLY:-false}"

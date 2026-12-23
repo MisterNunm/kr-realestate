@@ -26,11 +26,12 @@ def recent_months(today, count):
     return {f"{i // 12}{i % 12 + 1:02d}" for i in range(index - count + 1, index + 1)}
 
 
-def collect(client, store, today, refresh=3, minutes=300, clock=time.monotonic, log=print):
+def collect(client, store, today, refresh=3, minutes=300, home=None,
+            clock=time.monotonic, log=print):
     """Phase by phase, newest year first, so the site is useful early.
 
     Every finished year is saved, so the next run continues where this one
-    stopped. Return DONE, LATER, AGAIN or BROKEN.
+    stopped. With home, only that type is collected. Return DONE, LATER, AGAIN or BROKEN.
     """
     deadline = clock() + minutes * 60
     recent = recent_months(today, refresh)
@@ -38,10 +39,12 @@ def collect(client, store, today, refresh=3, minutes=300, clock=time.monotonic, 
     gave_up = {kind: [] for kind in SERVICES}
     outcome = set()
 
-    for home, sidos in PHASES:
+    for type_, sidos in PHASES:
+        if home not in (None, type_):
+            continue
         for year, sido in itertools.product(range(today.year, START_YEAR - 1, -1), sidos):
             regions = SIDO[sido][1]
-            for kind in ((home, "trade"), (home, "rent")):
+            for kind in ((type_, "trade"), (type_, "rent")):
                 if kind in stopped:
                     continue
                 records = store.load(kind, sido, year)

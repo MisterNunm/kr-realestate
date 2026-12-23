@@ -5,7 +5,7 @@ import datetime
 import os
 import sys
 
-from .api import SERVICES, ApiError, Client, QuotaExceeded
+from .api import NAME_FIELD, SERVICES, ApiError, Client, QuotaExceeded
 from .build import build
 from .collect import AGAIN, BROKEN, collect, recent_months
 from .store import Store
@@ -14,11 +14,13 @@ EXIT_AGAIN = 75  # tells the workflow to start another run
 KST = datetime.timezone(datetime.timedelta(hours=9))
 
 
-def smoke(client, today):
+def smoke(client, today, home=None):
     """One 구 and month from each API: does the key work, and what comes back?"""
     month = min(recent_months(today, 3))
     ok = True
     for kind in SERVICES:
+        if home not in (None, kind[0]):
+            continue
         needed = kind[0] == "apt"  # 오피스텔 may still wait for its approval
         try:
             total, items = client.page(kind, "11680", month, 1)
@@ -39,6 +41,7 @@ def main():
     parser.add_argument("--out", default="site/data")
     parser.add_argument("--refresh", type=int, default=3, help="recent months to fetch again")
     parser.add_argument("--minutes", type=float, default=300, help="stop collecting after this long")
+    parser.add_argument("--type", choices=NAME_FIELD, help="smoke or collect only this type")
     parser.add_argument("--release", action="store_true", help="upload raw files to the GitHub Release")
     args = parser.parse_args()
     now = datetime.datetime.now(KST)
@@ -53,9 +56,10 @@ def main():
             sys.exit("DATA_GO_KR_KEY is not set")
         client = Client(key)
         if args.command == "smoke":
-            ok = smoke(client, now.date())
+            ok = smoke(client, now.date(), args.type)
         else:
-            outcome = collect(client, Store(args.raw, args.release), now.date(), args.refresh, args.minutes)
+            outcome = collect(client, Store(args.raw, args.release), now.date(), args.refresh,
+                              args.minutes, args.type)
             print("outcome:", outcome)
             if outcome == AGAIN:
                 sys.exit(EXIT_AGAIN)
