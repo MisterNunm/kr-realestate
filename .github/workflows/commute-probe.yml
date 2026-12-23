@@ -10,8 +10,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - run: |
-          pip install -q openpyxl
-          curl -sSL -m 60 "https://data.kric.go.kr/rips/M_01_01/detail.do?id=900" | sed 's/<[^>]*>/ /g' | grep -v '^\s*$' | sed -n '/제공기관/,$p' | head -60
+          python3 -m venv v && v/bin/pip install -q openpyxl
+          curl -sSI -m 20 http://nodelink.its.go.kr/ | grep -i location
           curl -sSL -m 300 -o t.xlsx -w "%{http_code} %{size_download} %{content_type}\n" "https://data.kric.go.kr/rips/dataset/download.file?type=filedata&id=900&operation=1"
           cat > p.py <<'P'
           import collections, openpyxl
@@ -26,12 +26,4 @@ jobs:
                   c = collections.Counter(str(r[i])[:60] for r in body)
                   print("COL", i, h, len(c), c.most_common(45 if len(c) < 200 else 3))
           P
-          python3 -I p.py | cut -c1-3500
-  its:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - run: |
-          for u in https://www.its.go.kr/ http://nodelink.its.go.kr/ https://www.its.go.kr/nodelink/nodelinkRef; do
-            curl -sS -m 40 -o page.html -w "%{http_code} %{size_download} $u\n" "$u" || true
-          done
+          v/bin/python -I p.py | cut -c1-3500
