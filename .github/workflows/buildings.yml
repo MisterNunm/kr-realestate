@@ -1,0 +1,45 @@
+name: Collect 단지 정보
+on:
+  schedule:
+    - cron: "17 16 * * 6" # Sunday 01:17 in Korea, before the 실거래가 run
+  workflow_dispatch:
+  push:
+    paths: ["buildings/**", "tests/test_buildings.py", ".github/workflows/buildings.yml"]
+permissions:
+  contents: write # results are kept in a GitHub Release
+concurrency:
+  group: buildings
+jobs:
+  buildings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUNBUFFERED: "1"
+      # Other branches only test with a few lookups and never publish.
+      ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest tests.test_buildings
+      - run: pip install -q -r buildings/requirements.txt
+      - name: Get earlier answers
+        if: ${{ env.ON_MAIN == 'true' }}
+        run: |
+          mkdir -p raw
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.tag_name == "raw-data")] | length')" = 0 ]; then
+            gh release create raw-data --prerelease --title "Raw 실거래가 data" \
+              --notes "Public data as returned by the sources. Updated by the collect workflows."
+          fi
+          for name in kapt-11 register-11; do
+            if gh release view raw-data --json assets --jq '.assets[].name' | grep -qx "$name.jsonl.gz"; then
+              gh release download raw-data --dir raw --pattern "$name.jsonl.gz" --clobber
+            fi
+          done
+      - name: Collect
+        run: |
+          [ "$ON_MAIN" = true ] && limit=4500 || limit=50
+          python3 -m buildings collect --limit "$limit"
+      - name: Publish
+        if: ${{ env.ON_MAIN == 'true' }}
+        run: gh release upload raw-data raw/buildings-11.jsonl.gz $(ls raw/kapt-11.jsonl.gz raw/register-11.jsonl.gz 2>/dev/null) --clobber

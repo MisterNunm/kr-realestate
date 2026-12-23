@@ -1,0 +1,41 @@
+export const NONE = '정보 없음';
+export const DEAL_NAMES = { trade: '매매', jeonse: '전세', wolse: '월세' };
+export const TYPE_NAMES = { apt: '아파트', offi: '오피스텔', villa: '빌라' };
+
+const num = new Intl.NumberFormat('ko-KR');
+export const count = (n) => num.format(n);
+
+/** 만원 -> "12억 3,400" / "8,500만" */
+export function money(manwon) {
+  if (manwon == null) return '-';
+  const eok = Math.floor(manwon / 10000);
+  const rest = Math.round(manwon % 10000);
+  if (!eok) return `${num.format(rest)}만`;
+  return rest ? `${eok}억 ${num.format(rest)}` : `${eok}억`;
+}
+
+/** 만원 -> "12.3억", for map labels and axis ticks */
+export function moneyShort(manwon) {
+  if (manwon >= 10000) return `${+(manwon / 10000).toFixed(1)}억`;
+  return `${num.format(Math.round(manwon))}만`;
+}
+
+/** The API reports 전용면적 only, so every 평 figure is 전용평, not the marketed 평형. */
+export const PYEONG = 3.305785;
+export const area = (m2, supply) =>
+  `전용 ${m2}㎡ (${(m2 / PYEONG).toFixed(1)}평)${supply ? `, 공급 ${Math.round(supply / PYEONG)}평형` : ''}`;
+export const areaShort = (m2) => `${m2}㎡`;
+
+export const isoDate = (year, dayOfYear) =>
+  new Date(Date.UTC(year, 0, dayOfYear)).toISOString().slice(0, 10);
+
+export const perUnit = (p) => (p?.total != null && p.units > 0 ? p.total / p.units : null);
+
+export function parking(p) {
+  if (p?.total == null) return null;
+  const parts = [`총 ${num.format(p.total)}대`];
+  if (perUnit(p) != null) parts.push(`세대당 ${perUnit(p).toFixed(2)}대`);
+  if (p.above != null) parts.push(`지상 ${num.format(p.above)}`);
+  if (p.below != null) parts.push(`지하 ${num.format(p.below)}`);
+  return parts.join(' / ') + (p.source ? ` (${p.source})` : '');
+}

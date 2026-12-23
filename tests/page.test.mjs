@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { area, isoDate, money, parking } from '../site/js/format.js';
+import { commuteTo, DEFAULTS, fromHash, search, toHash } from '../site/js/filter.js';
+import { median, monthly, niceTicks } from '../site/js/chart.js';
+import { pickDeals } from '../site/js/data.js';
+
+const c = (o) => ({ name: '테스트', dong: '시험동', built: 2010, areas: [59.9, 84.9], parking: null, commute: null, ...o });
+const row = (b, a, o) => ({ region: '1', b, a, trade_last: 100000, trade_last_date: '2026-01-01', ...o });
+const run = (list, rows, f, rail) => search(rows, new Map([['1', list]]), { ...DEFAULTS, ...f }, rail).map((x) => x.b);
+
+test('money and area', () => {
+  assert.equal(money(123400), '12억 3,400');
+  assert.equal(money(120000), '12억');
+  assert.equal(money(8500), '8,500만');
+  assert.equal(area(84.99), '전용 84.99㎡ (25.7평)');
+  assert.equal(area(84.99, 112.4), '전용 84.99㎡ (25.7평), 공급 34평형');
+});
+
+test('day of year handles leap years', () => {
+  assert.equal(isoDate(2024, 60), '2024-02-29');
+  assert.equal(isoDate(2025, 60), '2025-03-01');
+});
+
+test('parking says nothing when the total is unknown', () => {
+  assert.equal(parking(null), null);
+  assert.equal(parking({ total: null, units: 100 }), null);
+  assert.equal(parking({ total: 150, units: 100, above: null, below: null }), '총 150대 / 세대당 1.50대');
+});
+
+test('price limits are inclusive and in 억', () => {
+  const rows = [row(0, 0), row(1, 0, { trade_last: 100001 })];
+  assert.deepEqual(run([c(), c()], rows, { max: '10' }), [0]);
+});
+
+test('one result per building, led by the latest deal', () => {
+  const hits = search([row(0, 0), row(0, 1, { trade_last_date: '2026-05-01' })], new Map([['1', [c()]]]), DEFAULTS);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].top.m2, 84.9);
+});
+
+test('unknown parking, build year and commute never pass their filter', () => {
+  const list = [c({ built: null }), c({ parking: { total: 150, units: 100 }, commute: { stations: [[0, 5]] } })];
+  const rows = [row(0, 0), row(1, 0)];
+  const rail = { stations: [{ name: '가' }, { name: '강남역' }], minutes: [[0, 20], [20, 0]] };
+  assert.deepEqual(run(list, rows, { parking: '1' }), [1]);
+  assert.deepEqual(run(list, rows, { built: '2000' }), [1]);
+  assert.deepEqual(run(list, rows, { dest: '강남역', mins: '30' }, rail), [1]);
+  assert.deepEqual(run(list, rows, { dest: '강남역', mins: '20' }, rail), []);
+  assert.deepEqual(run(list, rows, { dest: '없는역', mins: '90' }, rail), []);
+});
+
+test('commute picks the quickest station, not the nearest', () => {
+  const rail = { minutes: [[0, null, 40], [null, 0, 10], [40, 10, 0]] };
+  assert.deepEqual(commuteTo({ commute: { stations: [[0, 2], [1, 9]] } }, rail, 2), { total: 19, walk: 9, ride: 10, from: 1 });
+  assert.equal(commuteTo({ commute: { stations: [[0, 2]] } }, rail, 1), null);
+});
+
+test('deals split into 매매, 전세, 월세 with flags', () => {
+  const f = { b: [0, 1, 0], a: [0, 0, 1], d: [1, 1, 2], f: [3, 3, 4], p: [500, 1, 900], r: [0, 0, 50], x: [4, 0, 0] };
+  const out = pickDeals(f, 'rent', 2026, 0);
+  assert.deepEqual(out.map((d) => [d.deal, d.renewal]), [['jeonse', true], ['wolse', false]]);
+  assert.equal(pickDeals({ ...f, x: [3, 0, 0] }, 'trade', 2026, 0)[0].cancelled, true);
+});
+
+test('chart maths', () => {
+  assert.equal(median([4, 1, 3, 2]), 2.5);
+  assert.deepEqual(monthly([{ deal: 'trade', year: 2026, day: 40, price: 5 }], ['trade'], (d) => d.price), [{ m: 2026 * 12 + 1, series: { trade: { median: 5, n: 1 } } }]);
+  const t = niceTicks(7000, 7000);
+  assert.ok(t[0] < 7000 && t.at(-1) > 7000);
+});
+
+test('a shared link restores the filters and rejects junk', () => {
+  const f = { ...DEFAULTS, deal: 'jeonse', max: '7.5', q: '테스트 단지' };
+  assert.deepEqual(fromHash(`#${toHash(f, '1/a')}`), { f, open: '1/a' });
+  assert.equal(fromHash('#max=abc').f.max, '');
+});

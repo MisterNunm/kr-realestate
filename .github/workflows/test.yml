@@ -1,0 +1,16 @@
+name: Tests
+on:
+  push:
+    paths: ["collector/**", "site/**", "tests/**", ".github/workflows/test.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest tests.test_collector
+      - name: Test the page
+        if: ${{ hashFiles('tests/page.test.mjs') != '' }}
+        run: node --test tests/page.test.mjs

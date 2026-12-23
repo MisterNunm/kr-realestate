@@ -1,0 +1,179 @@
+"""Key-based APIs: K-apt 단지 details and 건축물대장 parking counts.
+
+Answers are cached in raw/, so a run that hits the daily limit continues the
+next day. The key comes from DATA_GO_KR_KEY and is never printed.
+"""
+
+import gzip
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+from .match import number, spaces
+
+BASE = "https://apis.data.go.kr/1613000"
+COUNTS = ("indrMechUtcnt", "oudrMechUtcnt", "indrAutoUtcnt", "oudrAutoUtcnt")
+
+
+class ApiError(Exception):
+    pass
+
+
+class Client:
+    def __init__(self, key):
+        # The portal shows the key both plain and percent-encoded. Accept either.
+        self.key = urllib.parse.unquote(key.strip())
+
+    def body(self, path, params):
+        query = urllib.parse.urlencode({"serviceKey": self.key, "_type": "json", **params})
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(f"{BASE}/{path}?{query}", timeout=60) as response:
+                    text = response.read().decode("utf-8")
+                break
+            except urllib.error.HTTPError as error:
+                if error.code < 500 or attempt == 3:
+                    raise ApiError(f"{path}: http {error.code}") from None
+            except (urllib.error.URLError, TimeoutError, ConnectionError):
+                if attempt == 3:
+                    raise ApiError(f"{path}: no connection") from None
+            time.sleep(2 * 2 ** attempt)
+        try:
+            response = json.loads(text)["response"]
+        except (ValueError, KeyError, TypeError):
+            code = re.search(r"<returnReasonCode>(\d+)|\"returnReasonCode\": *\"(\d+)", text)
+            raise ApiError(f"{path}: error {code[1] or code[2] if code else 'unknown'}") from None
+        if response["header"]["resultCode"] not in ("00", "000"):
+            raise ApiError(f"{path}: result {response['header']['resultCode']}")
+        return response["body"]
+
+    def items(self, path, params, size=100):
+        out, page = [], 1
+        while True:
+            body = self.body(path, {**params, "numOfRows": size, "pageNo": page})
+            found = (body.get("items") or {}).get("item") or []
+            out += found if isinstance(found, list) else [found]
+            if not found or len(out) >= int(body.get("totalCount") or 0):
+                return out
+            page += 1
+
+
+def read_cache(path):
+    if not os.path.exists(path):
+        return {}
+    with gzip.open(path, "rt", encoding="utf-8") as file:
+        return dict(json.loads(line) for line in file)
+
+
+def write_cache(path, cache):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with gzip.open(path + ".tmp", "wt", encoding="utf-8") as file:
+        for pair in sorted(cache.items()):
+            file.write(json.dumps(pair, ensure_ascii=False, separators=(",", ":")) + "\n")
+    os.replace(path + ".tmp", path)
+
+
+def fill(path, keys, get, limit):
+    """Fetch what the cache lacks. Stops at the first error, keeping what it has."""
+    cache = read_cache(path)
+    todo = [k for k in dict.fromkeys(keys) if k not in cache][:limit]
+    with ThreadPoolExecutor(4) as pool:
+        for start in range(0, len(todo), 200):
+            jobs = {key: pool.submit(get, key) for key in todo[start:start + 200]}
+            problem = None
+            for key, job in jobs.items():
+                try:
+                    cache[key] = job.result()
+                except ApiError as error:
+                    problem = error
+            write_cache(path, cache)
+            if problem:
+                print(f"stopped early: {problem}")
+                break
+    print(f"{path}: {len(cache)} cached, {sum(k not in cache for k in dict.fromkeys(keys))} still missing")
+    return cache
+
+
+def kapt_detail(client, code):
+    item = client.body("AptBasisInfoServiceV6/getAphusDtlInfoV6", {"kaptCode": code}).get("item") or {}
+    return item[0] if isinstance(item, list) else item
+
+
+def apply_kapt(records, cache):
+    for record in records:
+        item = cache.get(record.get("kapt"))
+        if not item:
+            continue
+        above, below = number(item.get("kaptdPcnt")), number(item.get("kaptdPcntu"))
+        old = record["parking"] or {}
+        units = old.get("units") or record["units"]
+        total = spaces((above or 0) + (below or 0), units)
+        if total:
+            record["parking"] = {"total": total, "above": above, "below": below,
+                                 "units": units, "source": "K-apt"}
+
+
+def lot_params(record):
+    found = re.fullmatch(r"(산?)(\d+)(?:-(\d+))?", record["jibun"] or "")
+    if not found or not record["bjd"]:
+        return None
+    return {"sigunguCd": record["bjd"][:5], "bjdongCd": record["bjd"][5:],
+            "platGbCd": "1" if found[1] else "0",
+            "bun": found[2].zfill(4), "ji": (found[3] or "0").zfill(4)}
+
+
+def register(client, lot):
+    """총괄표제부 and 표제부 of one lot, parking and size fields only."""
+    keep = ("mgmBldrgstPk", "bldNm", "dongNm", "mainPurpsCdNm", "hhldCnt", "hoCnt", "totPkngCnt", *COUNTS)
+    params = dict(zip(("sigunguCd", "bjdongCd", "platGbCd", "bun", "ji"), lot.split()))
+    out = []
+    for operation in ("getBrRecapTitleInfo", "getBrTitleInfo"):
+        found = client.items(f"BldRgstHubService/{operation}", params)
+        out.append([{k: item[k] for k in keep if item.get(k) not in (None, "", " ")} for item in found])
+    return out
+
+
+def register_spaces(recap, title):
+    """Site total if the register has one, else the sum over its buildings. 0 is unknown."""
+    def count(item):
+        return number(item.get("totPkngCnt")) or sum(number(item.get(c)) or 0 for c in COUNTS)
+    return sum(map(count, recap)) or sum(map(count, title)) or None
+
+
+def apply_register(records, cache):
+    """Only for lots with a single 단지, because the register counts the whole lot."""
+    lots = {}
+    for record in records:
+        if lot_params(record):
+            lots.setdefault(" ".join(lot_params(record).values()), []).append(record)
+    for lot, group in lots.items():
+        if lot in cache and len(group) == 1 and not group[0]["parking"]:
+            recap, title = cache[lot]
+            total = spaces(register_spaces(recap, title), group[0]["units"])
+            if total:
+                group[0]["parking"] = {"total": total, "above": None, "below": None,
+                                       "units": group[0]["units"], "source": "건축물대장"}
+
+
+def smoke(client):
+    """Print field names once, to confirm what the documentation leaves out."""
+    ok = True
+    checks = {
+        "K-apt detail": lambda: kapt_detail(client, "A13876112"),
+        "총괄표제부": lambda: client.items("BldRgstHubService/getBrRecapTitleInfo", {
+            "sigunguCd": "11680", "bjdongCd": "10300", "platGbCd": "0", "bun": "0012", "ji": "0000"})[:1],
+        "표제부": lambda: client.items("BldRgstHubService/getBrTitleInfo", {
+            "sigunguCd": "11680", "bjdongCd": "10100", "platGbCd": "0", "bun": "0604", "ji": "0000"})[:1],
+    }
+    for name, check in checks.items():
+        try:
+            print(f"{name}:", json.dumps(check(), ensure_ascii=False))
+        except ApiError as error:
+            ok = False
+            print(f"{name}: {error}")
+    return ok
