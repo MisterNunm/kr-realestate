@@ -1,6 +1,6 @@
 import { $, h } from './dom.js';
 import { loadComplexes, loadIndex, loadRail, loadSummary, MissingFile } from './data.js';
-import { AREAS, DEFAULTS, findStation, fromHash, hasTransit, KEY_STATIONS, search, toHash } from './filter.js';
+import { AREAS, DEFAULTS, findStation, fromHash, hasTransit, KEY_STATIONS, search, toHash, tripTime } from './filter.js';
 import { areaShort, count, money, nameOf, supplyName, TYPE_NAMES } from './format.js';
 import { createMap } from './map.js';
 import { openDetail, setupDetail } from './detail.js';
@@ -129,7 +129,7 @@ function item(x) {
   const others = x.rows.length > 1 ? ` 외 ${x.rows.length - 1}개 면적` : '';
   return h('li', {}, h('button', { type: 'button', onclick: () => show(x.key, t.a), onmouseenter: () => map?.highlight(x.key, true), onmouseleave: () => map?.highlight(x.key, false) },
     h('span', { class: 'name' }, nameOf(x.c)), h('span', { class: 'price' }, price),
-    h('span', { class: 'sub' }, [`${regionName(region)} ${x.c.dong}`, x.c.built && `${x.c.built}년`].filter(Boolean).join(' / ')),
+    h('span', { class: 'sub' }, [`${regionName(region)} ${x.c.dong}`, x.c.built && `${x.c.built}년`, x.trip && `${rail.stations[findStation(rail, state.dest)].name} ${tripTime(x.trip)}`].filter(Boolean).join(' / ')),
     h('span', { class: 'sub' }, `전용 ${areaShort(t.m2)}${size ? ` (${size})` : ''}${others}, ${t.date}`)));
 }
 
