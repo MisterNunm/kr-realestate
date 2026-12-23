@@ -16,6 +16,7 @@ export function money(manwon) {
 
 /** 만원 -> "12.3억", for map labels and axis ticks */
 export function moneyShort(manwon) {
+  if (!manwon) return '0';
   if (manwon >= 10000) return `${+(manwon / 10000).toFixed(1)}억`;
   return `${num.format(Math.round(manwon))}만`;
 }
@@ -23,8 +24,12 @@ export function moneyShort(manwon) {
 /** The API reports 전용면적 only, so every 평 figure is 전용평, not the marketed 평형. */
 export const PYEONG = 3.305785;
 export const area = (m2, supply) =>
-  `전용 ${m2}㎡ (${(m2 / PYEONG).toFixed(1)}평)${supply ? `, 공급 ${Math.round(supply / PYEONG)}평형` : ''}`;
+  `전용 ${m2}㎡ (${(m2 / PYEONG).toFixed(1)}평)${supply ? `, 공급 ${supplyName(supply)}` : ''}`;
 export const areaShort = (m2) => `${m2}㎡`;
+export const supplyName = (supply) => (supply ? `${Math.round(supply / PYEONG)}평형` : null);
+
+/** 빌라 often have no name of their own, so they go by address. */
+export const nameOf = (c) => c.name || `${c.dong} ${c.jibun ?? ''}`.trim();
 
 /** Basement floors come as negative numbers. */
 export const floorName = (f) => (f == null ? '-' : f < 0 ? `지하 ${-f}층` : `${f}층`);

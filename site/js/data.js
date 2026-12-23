@@ -29,12 +29,24 @@ export async function loadIndex() {
   return { meta, regions };
 }
 
-export const loadComplexes = async (code) => (await get(`complexes/${code}.json`)).complexes;
+export const loadComplexes = async (type, code) =>
+  (await get(`complexes/${type === 'apt' ? '' : `${type}/`}${code}.json`)).complexes;
 
 export const loadRail = () => get('commute/rail.json');
 
-export async function loadSummary(type) {
-  const { cols, rows } = await get(`summary/${type}.json`);
+/** One file per 시도 (first two digits of the region codes), or a single file from older builds. */
+export async function loadSummary(type, codes) {
+  const sidos = [...new Set(codes.map((c) => c.slice(0, 2)))];
+  try {
+    return (await Promise.all(sidos.map((x) => readSummary(`summary/${type}/${x}.json`)))).flat();
+  } catch (e) {
+    if (e instanceof MissingFile) return readSummary(`summary/${type}.json`);
+    throw e;
+  }
+}
+
+async function readSummary(path) {
+  const { cols, rows } = await get(path);
   return rows.map((r) => Object.fromEntries(cols.map((c, i) => [c, r[i]])));
 }
 
