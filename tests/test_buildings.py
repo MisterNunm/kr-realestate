@@ -9,7 +9,7 @@ import unittest
 import zipfile
 from unittest import mock
 
-from buildings import api, deals, enrich, match, places, supply
+from buildings import api, deals, enrich, facilities, match, places, supply
 
 
 def id_row(number, address, name, road, kind="1", built="2003-12-26", units="100"):
@@ -368,6 +368,22 @@ class Capital(unittest.TestCase):
     def test_pages(self):
         self.assertEqual(supply.pages(90), [1])
         self.assertEqual(supply.pages(1000), [1, 3, 5, 8, 10])
+
+
+class Facilities(unittest.TestCase):
+    def test_road_address_and_spread(self):
+        rows = [
+            ("11680", "서울특별시 강남구 테헤란로 12 (역삼동)", "37.5000", "127.0300"),
+            ("11680", "서울특별시 강남구 테헤란로 12", "37.5002", "127.0302"),
+            ("11680", "서울특별시 강남구 선릉로 5", "37.5000", "127.0300"),
+            ("11680", "서울특별시 강남구 선릉로 5", "37.5100", "127.0400"),
+            ("11680", "주소 없음", "37.5", "127.03"),
+            ("11680", "서울특별시 강남구 논현로 7", "x", "127.03"),
+        ]
+        found = facilities.collect(rows).points
+        self.assertEqual(list(found), [(places.group("11680"), "road", "테헤란로 12")])
+        lat, lng, count = found[next(iter(found))]
+        self.assertAlmostEqual(lat / count, 37.5001, places=4)
 
 
 if __name__ == "__main__":
