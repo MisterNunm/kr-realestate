@@ -14,24 +14,13 @@ jobs:
           curl -sSL -m 300 -o t.xlsx -w "%{http_code} %{size_download} %{content_type}\n" "https://data.kric.go.kr/rips/dataset/download.file?type=filedata&id=900&operation=1"
           cat > p.py <<'P'
           import collections, openpyxl
-          book = openpyxl.load_workbook("t.xlsx", read_only=True)
-          for sheet in book:
-              rows = list(sheet.iter_rows(values_only=True))
-              print("SHEET", sheet.title, len(rows))
-              for r in rows[:4]: print(r)
-              head = [str(h) for h in rows[0]]
-              body = rows[1:]
-              for i, h in enumerate(head):
-                  c = collections.Counter(str(r[i])[:60] for r in body)
-                  print("COL", i, h, len(c), c.most_common(45 if len(c) < 200 else 3))
+          rows = list(openpyxl.load_workbook("t.xlsx", read_only=True).worksheets[0].iter_rows(values_only=True, max_col=13))[1:]
+          by = collections.defaultdict(list)
+          for r in rows: by[str(r[2])].append(r)
+          for line, group in by.items():
+              if any(w in line for w in ("부산", "대구", "대전", "광주", "동해", "도시철도 1호선", "도시철도 2호선", "도시철도 3호선", "도시철도 4호선", "도시철도 5", "도시철도 6", "도시철도 8", "도시철도 9")) and "인천" not in line: continue
+              print("LINE", line, len(group), collections.Counter(str(r[6]) for r in group).most_common(6))
+              for r in (group[0], group[len(group) // 2], group[-1]):
+                  print("   ", [str(v)[:420] for v in r])
           P
-          v/bin/python -I p.py | cut -c1-3500
-  licence:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - run: |
-          for n in 15013203 15013204 15013205 15013206; do
-            curl -sSL -m 30 -o p.html -w "%{http_code} $n\n" "https://www.data.go.kr/data/$n/standard.do" || true
-            grep -oE '<title>[^<]*|이용허락범위 제한 없음|공공누리[^<]{0,60}' p.html | sort -u
-          done
+          v/bin/python -I p.py | cut -c1-1500
