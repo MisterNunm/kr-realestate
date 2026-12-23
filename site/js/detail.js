@@ -2,7 +2,7 @@ import { $, h } from './dom.js';
 import { loadDeals, loadRail } from './data.js';
 import { commuteTo, findStation, hasTransit, KEY_STATIONS, tripTime } from './filter.js';
 import { priceChart } from './chart.js';
-import { area, areaShort, count, DEAL_NAMES, floorName, isoDate, money, nameOf, NONE, parking, TYPE_NAMES } from './format.js';
+import { area, areaShort, count, DEAL_NAMES, floorName, hasName, isoDate, money, nameOf, NONE, parking, TYPE_NAMES } from './format.js';
 
 const PAGE = 50;
 const dialog = $('detail');
@@ -180,7 +180,7 @@ function roads(road, approx) {
 
 // 호가 and reviews are linked, never copied: see docs/PLAN.md phase 4.
 function links(c, address) {
-  const q = c.name ? `${c.dong} ${c.name}` : address;
+  const q = hasName(c) ? `${c.dong} ${c.name}` : address;
   // An address search is more exact than an estimated point.
   const hasPoint = c.lat != null && c.lng != null && !c.approx;
   const place = `${encodeURIComponent(nameOf(c).replaceAll(',', ' '))},${c.lat},${c.lng}`;

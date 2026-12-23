@@ -15,9 +15,9 @@ export function money(manwon) {
 }
 
 /** 만원 -> "12.3억", for map labels and axis ticks */
-export function moneyShort(manwon) {
+export function moneyShort(manwon, digits = 1) {
   if (!manwon) return '0';
-  if (manwon >= 10000) return `${+(manwon / 10000).toFixed(1)}억`;
+  if (manwon >= 10000) return `${+(manwon / 10000).toFixed(digits)}억`;
   return `${num.format(Math.round(manwon))}만`;
 }
 
@@ -28,8 +28,10 @@ export const area = (m2, supply) =>
 export const areaShort = (m2) => `${m2}㎡`;
 export const supplyName = (supply) => (supply ? `${Math.round(supply / PYEONG)}평형` : null);
 
+/** Some names in the source are only a 지번 such as "(1237-3)", or a dot. */
+export const hasName = (c) => /\p{L}/u.test(c.name ?? '');
 /** A building without a name of its own goes by its address. */
-export const nameOf = (c) => c.name || `${c.dong} ${c.jibun ?? ''}`.trim();
+export const nameOf = (c) => (hasName(c) ? c.name : `${c.dong} ${c.jibun ?? ''}`.trim());
 
 /** Basement floors come as negative numbers. */
 export const floorName = (f) => (f == null ? '-' : f < 0 ? `지하 ${-f}층` : `${f}층`);
