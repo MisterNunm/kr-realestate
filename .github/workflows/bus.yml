@@ -1,8 +1,12 @@
 name: Collect bus routes
 on:
   schedule:
-    - cron: "10 18 * * 2" # Wednesday 03:10 in Korea. Answers older than 25 days are looked up again
+    - cron: "10 18 * * *" # 03:10 in Korea. Only looks up what is missing or older than 25 days
   workflow_dispatch:
+    inputs:
+      attempt:
+        description: Set by the workflow when it starts itself again
+        default: "1"
   push:
     paths: ["pipeline/commute/*bus.py", ".github/workflows/bus.yml"]
 permissions:
@@ -13,7 +17,7 @@ concurrency:
 jobs:
   bus:
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 150
     env:
       DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
       GH_TOKEN: ${{ github.token }}
@@ -37,6 +41,7 @@ jobs:
           fi
           if grep -q '^tago-bus-' have.txt; then gh release download raw-data --dir raw --pattern "tago-bus-*"; fi
       - name: Look up 인천 and 경기 routes
+        id: lookup
         run: |
           [ "$ON_MAIN" = true ] && set -- || set -- 23,31020 60
           python -m pipeline.commute.tago_bus raw "$@"
@@ -46,3 +51,11 @@ jobs:
         run: |
           gh release upload raw-data raw/tago-bus-*.jsonl.gz out/commute-bus.json.gz --clobber
           gh workflow run publish.yml --ref main
+      - name: Go on in a new run, eight times at most
+        if: ${{ env.ON_MAIN == 'true' && steps.lookup.outputs.more == 'true' }}
+        env:
+          ATTEMPT: ${{ inputs.attempt || '1' }}
+        run: |
+          if [ "$ATTEMPT" -lt 8 ]; then
+            gh workflow run bus.yml --ref main -f attempt="$((ATTEMPT + 1))"
+          fi

@@ -20,8 +20,8 @@ SERVICE = "BusRouteInfoInqireService"
 CITIES = ["23"] + [str(31000 + n) for n in (*range(10, 280, 10), 320, 350, 370, 380)]
 REFRESH_DAYS = 25
 DAILY_LIMIT = 9000  # lookups per kind; the API allows 10,000 a day
-MINUTES = 100
-WORKERS = 6  # the API refuses more than 30 callers at once, all its users together
+MINUTES = 45  # per kind of lookup. The API answers about 15 lookups a minute by day, so the workflow starts itself again
+WORKERS = 8  # the API refuses more than 30 callers at once, all its users together
 SEOUL_ROUTE = re.compile(r"[A-Z]+1001")  # already in the 서울 files
 LEFT_OUT = re.compile("공항|시외|리무진|고속|심야|관광")
 PART_DAY = re.compile("출근|퇴근|심야|맞춤|^N")
@@ -90,14 +90,19 @@ def forget_old(path):
 def collect(client, raw, limit=DAILY_LIMIT):
     routes = route_list(client)
     print(f"{len(routes)} routes in {len(CITIES)} cities")
-    deadline = time.monotonic() + MINUTES * 60
-    complete = []
+    missing = added = 0
     for name, get in (("info", info), ("stops", stops)):
         path = f"{raw}/tago-bus-{name}.jsonl.gz"
         forget_old(path)
+        before = sum(key in read_cache(path) for key in routes)
+        deadline = time.monotonic() + MINUTES * 60
         cache = fill(path, routes, lambda key, get=get: get(client, key), limit, deadline, WORKERS)
-        complete.append(sum(key in cache for key in routes))
-    print(f"complete: {min(complete)} of {len(routes)}")
+        after = sum(key in cache for key in routes)
+        added, missing = added + after - before, missing + len(routes) - after
+    print(f"{added} answers added, {missing} still missing")
+    if "GITHUB_OUTPUT" in os.environ:
+        with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+            print(f"more={'true' if added and missing else 'false'}", file=out)
 
 
 def without_lost_stops(stops):
