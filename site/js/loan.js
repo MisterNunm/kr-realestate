@@ -37,17 +37,11 @@ export const RULES = {
   ],
 };
 
-/** 한국은행 금융기관 가중평균금리: new loans of 예금은행. */
+/** 한국은행 금융기관 가중평균금리: new loans of 예금은행. Typed in by hand: change it when a new month comes out (ECOS table 121Y006). */
 export const AVERAGE = {
   month: '2026년 10월', published: '2026-11-25', all: 4.98, fixed: 5.13, variable: 4.90,
   source: 'https://biz.heraldcorp.com/article/10949211',
 };
-/** Puts in newer averages, collected every month by pipeline/rates.py. */
-export function useAverages(next) {
-  if (!next || !(next.month > '2026-10')) return;
-  const [year, month] = next.month.split('-');
-  Object.assign(AVERAGE, next, { month: `${year}년 ${+month}월`, published: null, source: 'https://ecos.bok.or.kr/' });
-}
 
 export const RATE_TYPES = {
   variable: { name: '변동형', average: 'variable' },
