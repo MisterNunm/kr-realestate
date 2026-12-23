@@ -233,8 +233,11 @@ def apply_register(records, cache):
 
 
 def smoke(client):
-    """Print field names once, to confirm what the documentation leaves out."""
-    ok = True
+    """Print sample answers. False only if nothing answers, for example with a wrong key.
+
+    One failed sample is no reason to stop: fill() copes with failed lookups itself.
+    """
+    ok = False
     checks = {
         "K-apt detail": lambda: kapt_detail(client, "A13876112"),
         "총괄표제부": lambda: client.items("BldRgstHubService/getBrRecapTitleInfo", {
@@ -250,7 +253,7 @@ def smoke(client):
     for name, check in checks.items():
         try:
             print(f"{name}:", json.dumps(check(), ensure_ascii=False))
+            ok = True
         except ApiError as error:
-            ok = False
             print(f"{name}: {error}")
     return ok

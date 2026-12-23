@@ -127,6 +127,16 @@ class Api(unittest.TestCase):
             "total": 110, "above": 20, "below": 90, "units": 100, "source": "K-apt"})
         self.assertIsNone(records[1]["parking"])
 
+    def test_one_failed_sample_does_not_stop_the_run(self):
+        for working, expected in ({"kapt_base"}, True), (set(), False):
+            def answer(name):
+                return {"return_value": {}} if name in working else {"side_effect": api.ApiError("error 05")}
+            names = ("kapt_detail", "kapt_base", "kapt_list", "supply_table", "shared_uses")
+            client = mock.Mock()
+            client.items.side_effect = api.ApiError("error 05")
+            with mock.patch.multiple(api, **{n: mock.Mock(**answer(n)) for n in names}), mock.patch("builtins.print"):
+                self.assertEqual(api.smoke(client), expected)
+
     def test_busy_answers_are_tried_again(self):
         busy = b'{"OpenAPI_ServiceResponse":{"cmmMsgHeader":{"returnReasonCode": "04"}}}'
         limit = b"<returnReasonCode>22</returnReasonCode>"

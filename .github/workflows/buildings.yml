@@ -75,7 +75,7 @@ jobs:
         run: sh .github/buildings-answers.sh
       - name: Look up 주차 and 공급면적
         run: |
-          [ "$ON_MAIN" = true ] && set -- --limit 4500 --minutes 280 || set -- --limit 45 --minutes 6
+          [ "$ON_MAIN" = true ] && set -- --limit 4500 --minutes 280 || set -- --limit 45 --minutes 12
           python3 -m buildings collect "$@"
       - name: Publish
         if: ${{ env.ON_MAIN == 'true' }}
