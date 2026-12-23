@@ -1,0 +1,20 @@
+name: Check page data
+# Builds the page data from the real deals before a change is merged. It never publishes.
+on:
+  push:
+    branches-ignore: [main]
+    paths: ["collector/build.py", "collector/store.py", "collector/regions.py", "buildings/*.py", "pipeline/commute/**", ".github/build-page.sh", ".github/workflows/check-data.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: check-data-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/build-page.sh
