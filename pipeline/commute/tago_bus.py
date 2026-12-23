@@ -94,10 +94,10 @@ def collect(client, raw, limit=DAILY_LIMIT):
     for name, get in (("info", info), ("stops", stops)):
         path = f"{raw}/tago-bus-{name}.jsonl.gz"
         forget_old(path)
-        before = sum(key in read_cache(path) for key in routes)
+        before = len(read_cache(path).keys() & routes.keys())
         deadline = time.monotonic() + MINUTES * 60
         cache = fill(path, routes, lambda key, get=get: get(client, key), limit, deadline, WORKERS)
-        after = sum(key in cache for key in routes)
+        after = len(cache.keys() & routes.keys())
         added, missing = added + after - before, missing + len(routes) - after
     print(f"{added} answers added, {missing} still missing")
     if "GITHUB_OUTPUT" in os.environ:
