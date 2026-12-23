@@ -1,6 +1,8 @@
 """Trains of lines that publish how often they run instead of a timetable.
 
 에버라인: station times of its timed trains and minutes between trains, both from the 국가철도공단 file.
+    That file has no weekday trains before 17:00. The city announced those intervals (용인시, July 2020),
+    and they add up to exactly the 256 train numbers the file skips.
 인천2호선: station order and average speed including stops from the same file, minutes between trains from
     인천교통공사 (ictr.or.kr, timetable2.jsp). Times between stations are an estimate from the straight-line
     distance.
@@ -18,6 +20,7 @@ from .rail import Trip, parse_time
 from .seoul import station_name
 
 EVERLINE_PERIOD = re.compile(r"운영시간\s*-\s*(\d+:\d+)\s*~\s*(\d+:\d+)\s*운행간격\s*-\s*(\d+)분")
+EVERLINE_BEFORE_17 = [("05:40", "07:00", 10), ("07:00", "09:00", 3), ("09:00", "17:00", 6)]
 INCHEON2_PERIODS = [("06:30", "09:45", 3), ("09:45", "16:10", 6.2)]
 # Minutes from the first station: arrival, departure.
 GTX_NORTH = [("운정중앙", 0, 0), ("킨텍스", 4, 4.5), ("대곡", 9, 9.5), ("연신내", 15.25, 16), ("서울역", 21.5, 21.5)]
@@ -65,6 +68,8 @@ def everline(rows):
     if len(ends) != 2 or longest < 15 or not periods:
         raise ValueError(f"에버라인 rows have changed: {[(n, len(s)) for n, s in timed.items()]}, {sorted(periods)}")
     periods = [(begin, end, int(every)) for begin, end, every in sorted(periods, key=lambda p: parse_time(p[0]))]
+    if min(parse_time(begin) for begin, _, _ in periods) >= 17 * 60:
+        periods = EVERLINE_BEFORE_17 + periods
     return [trip for name, stops in ends.items() for trip in trains("에버라인", name, stops, periods)]
 
 

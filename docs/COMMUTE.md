@@ -12,6 +12,7 @@ The `Build commute data` workflow runs monthly and keeps `commute-rail.json.gz` 
 | Station coordinates | [서울시 역사마스터](https://data.seoul.go.kr/dataList/OA-21232/S/1/datasetView.do) |
 | Roads | 국토교통부 [표준노드링크](https://www.data.go.kr/data/15025526/fileData.do), 2026-12-17 file, from a [public copy](https://github.com/mapsmithlab/durumap/releases/tag/nodelink-20261221) because its.go.kr does not answer GitHub. The build checks its checksum |
 | 서울 buses | [OA-1095](https://data.seoul.go.kr/dataList/OA-1095/F/1/datasetView.do) stops per route, [OA-15066](https://data.seoul.go.kr/dataList/OA-15066/F/1/datasetView.do) minutes between buses and running time. Newest monthly file |
+| 인천 and 경기 buses | [TAGO 버스노선정보](https://www.data.go.kr/data/15098529/openapi.do), with the project's key. Collected by the "Collect bus routes" workflow |
 | Hourly average taxi speed per link | [국토교통부 평균택시속도](https://www.data.go.kr/data/15069020/fileData.do) |
 
 ## What the numbers mean
@@ -26,7 +27,7 @@ The `Build commute data` workflow runs monthly and keeps `commute-rail.json.gz` 
 
 ## Gaps
 
-- 인천2호선 is an estimate: straight-line distance between stations at the published average speed (32.5 km/h), with the operator's intervals. GTX-A uses the running times and morning intervals announced by 국토교통부; its midday interval is left empty, and 서울역-수서 is not connected yet. 에버라인 uses its published station times and intervals.
+- 인천2호선 is an estimate: straight-line distance between stations at the published average speed (32.5 km/h), with the operator's intervals. GTX-A uses the running times and morning intervals announced by 국토교통부; its midday interval is left empty, and 서울역-수서 is not connected yet. 에버라인 uses its published station times and intervals; the file has no weekday trains before 17:00, so those intervals come from the city's July 2020 announcement, which matches the train numbers the file skips.
 - 공항철도 직통 is left out on purpose.
 - Some timetables are old: 우이신설선 is from 2022-05 and 의정부경전철 from 2023-09.
 - Transfers without a published walking time use the median of the others, about 4 minutes. The build log lists them.
@@ -34,4 +35,4 @@ The `Build commute data` workflow runs monthly and keeps `commute-rail.json.gz` 
 - Links without a published taxi speed, mostly short pieces inside junctions, use the median speed of the same road in the same district, or else of their road rank in 수도권. The speed file has nothing for 부천 and 용인, so times there rest on road rank only. The build log says how much of the network that is.
 - Banned turns are not modelled.
 - The road file does not update by itself. To replace it, change the address and checksum in `pipeline/commute/national_roads.py`.
-- Buses are 서울 routes only so far, without bus-to-bus transfers. The KTDB timetable cannot be used without its consent.
+- No bus-to-bus transfers. 인천 and 경기 routes have no published running times, so their rides use the usual straight-line speed of 서울 buses of the same kind (마을, 광역 or other). The KTDB timetable cannot be used without its consent.

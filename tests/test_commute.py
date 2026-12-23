@@ -237,6 +237,8 @@ def test_lines_with_intervals_only():
     trips = regular.everline([train(names), train(names[::-1]),
                               train(names, "운영시간 - 7:00 ~ 7:10  운행간격 - 5분")])
     assert len(trips) == 4 and trips[0].stops[0] == ("가0역", 420, 420) and trips[0].stops[-1] == ("가14역", 448, 448)
+    evening = regular.everline([train(names), train(names[::-1]), train(names, "운영시간 - 17:00 ~ 17:08  운행간격 - 4분")])
+    assert min(t.stops[0][1] for t in evening) == 340 and len(evening) == 2 * (8 + 40 + 80 + 2)
 
 
 def test_incheon2_times_follow_the_average_speed():
