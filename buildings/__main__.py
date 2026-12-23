@@ -54,7 +54,7 @@ def look_up(client, records, folder, limit, minutes):
         # 단지 without 주차 first. The rest only gain the 지상/지하 split.
         codes = [r["kapt"] for r in sorted(ranked, key=lambda r: r["parking"] is not None) if r.get("kapt")]
         api.fill(f"{folder}/kapt.jsonl.gz", codes, lambda code: api.kapt_detail(client, code),
-                 limit, start + minutes * 60, workers=2, old=f"{folder}/kapt-11.jsonl.gz")
+                 limit, start + minutes * 60, workers=4, old=f"{folder}/kapt-11.jsonl.gz")
 
     def register():
         # Without K-apt first: for the others the K-apt lookup may already be enough.
@@ -122,7 +122,7 @@ def collect(path, limit, minutes):
         used = {r["kapt"] for r in records if r.get("kapt")}
         left = [i["kaptCode"] for v in lists.values() for i in v if i["kaptCode"] not in used]
         bases = api.fill(f"{folder}/kapt-base.jsonl.gz", left, lambda code: api.kapt_base(client, code),
-                         limit, time.monotonic() + minutes * 24, workers=2)
+                         limit, time.monotonic() + minutes * 6, workers=4)  # a tenth of the time
         print("K-apt by address:", dict(match.add_kapt_addresses(records, bases)))
 
     spots = places.Places.load(ADDRESS_POINTS, "위치정보요약DB")

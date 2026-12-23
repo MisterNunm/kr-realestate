@@ -14,7 +14,7 @@
 | 주차 with 지상/지하 | K-apt [단지 목록](https://www.data.go.kr/data/15057332/openapi.do) and [기본 정보](https://www.data.go.kr/data/15058453/openapi.do) APIs | `DATA_GO_KR_KEY` |
 | 주차 of other 아파트, 공급면적 | [건축물대장 API](https://www.data.go.kr/data/15134735/openapi.do) | `DATA_GO_KR_KEY` |
 
-K-apt's own Excel file is not used, because the site refuses automated downloads. K-apt answers with error 04 when it is called too fast, so it gets two calls at a time.
+K-apt's own Excel file is not used, because the site refuses automated downloads. K-apt answers with error 04 when it is called too fast (seen with eight calls at a time), so it gets four.
 
 ## The workflow
 
