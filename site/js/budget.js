@@ -104,6 +104,11 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
   }
 
   // ---- 대출 계산
+  {
+    const dlg = $('b-didim-dlg');
+    $('b-didim-box').addEventListener('click', () => dlg.showModal());
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  }
   const pay = (loan, rate, years) => `${count(Math.round(monthly(loan, rate, years)))}만원`;
   const LIMITS = { cap: '집값별 한도', dsr: 'DSR', ltv: 'LTV', dti: 'DTI' };
 
@@ -145,7 +150,7 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
     $('b-verdict').replaceChildren(...verdict(p, b, asked, best));
     $('b-rules').replaceChildren(...rules(p, bank));
     $('b-dsr').replaceChildren(...working(p, bank, b));
-    $('b-didim').replaceChildren(...fund(p, d, place, asked, m2));
+    fund(p, d, place, asked, m2);
   }
 
   /** Whether the price is within reach, a bar of where the money comes from, and the sums. */
@@ -224,12 +229,20 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
         : b.ok ? `목표 집값 ${won(price)}에 필요한 ${won(b.need)}을 빌릴 수 있습니다. 매달 ${pay(b.need, d.rate, d.years)}입니다.`
           : `목표 집값 ${won(price)}에는 ${won(one.loan)}까지 나와 ${won(Math.ceil(b.short))} 모자랍니다.`;
     const by = { cap: '상품 최고액', ltv: `집값의 ${DIDIMDOL.ltv}%${one.deduct ? `에서 방공제 ${won(one.deduct)} 뺌` : ''}`, dti: `소득의 ${DIDIMDOL.dti}% (DTI)` }[one.by];
-    return [
-      h('h3', {}, `${d.name}: ${d.ok && fits ? (d.open || checks.some((x) => x.ok == null) ? '가능성 있음' : '가능') : '안 됨'}`),
+    const state = d.ok && fits ? (d.open || checks.some((x) => x.ok == null) ? '가능성 있음' : '가능') : '불가능';
+    const body = [
+      h('h3', {}, `${d.name}: ${state}`),
       h('p', {}, text, d.ok && fits && by && ` 한도를 정한 것: ${by}.`),
       h('ul', { class: 'checks' }, checks.map((x) => h('li', { class: x.ok === false ? 'no' : x.ok ? 'yes' : null }, h('b', {}, `${x.name} ${mark[x.ok]}`), ` ${x.text}`))),
       h('p', { class: 'sub' }, `${d.ok ? `금리 연 ${d.rate.toFixed(2)}% (${d.years}년, 우대금리 빼기 전), 최고 ${won(d.cap)}. ` : ''}전용 ${d.home.m2}㎡ 이하 집만 되고, 한 달 안에 전입해 2년 이상 살아야 합니다. 은행 대출과 합쳐서 계산하지 않습니다.`),
     ];
+    // A small box with the answer; the details open in a pop-up so the map stays near the top.
+    const box = $('b-didim-box');
+    box.textContent = `${d.name}: ${state}`;
+    box.dataset.state = state;
+    const dlg = $('b-didim-dlg');
+    dlg.replaceChildren(...body, h('button', { type: 'button', onclick: () => dlg.close() }, '닫기'));
+    return [];
   }
 
   // ---- 목표 단지

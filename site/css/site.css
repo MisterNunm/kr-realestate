@@ -261,3 +261,9 @@ footer { padding: 18px 20px 32px; border-top: 1px solid var(--line); font-size: 
   .rows td[data-l]::before { content: attr(data-l); color: var(--ink-2); font-size: 12px; text-align: left; flex: none; }
   .t-status { padding-inline: 16px; }
 }
+.b-badge { justify-self: start; height: 34px; padding: 0 12px; font-size: 13px; font-weight: 600; border-color: var(--green); color: var(--green-dark); background: var(--wash); }
+.b-badge[data-state="불가능"] { border-color: var(--line); color: var(--ink-2); background: #fff; }
+.b-badge::after { content: " >"; }
+.b-dlg { width: min(92vw, 560px); height: auto; max-height: 85vh; margin: auto; border-left: 1px solid var(--line); overflow: auto; padding: 18px; border: 1px solid var(--line); font: inherit; color: var(--ink); display: none; gap: 10px; align-content: start; }
+.b-dlg[open] { display: grid; }
+.b-dlg::backdrop { background: rgba(0, 0, 0, .4); }
