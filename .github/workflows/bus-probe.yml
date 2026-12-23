@@ -1,0 +1,27 @@
+name: Check 경기 bus files
+on:
+  push:
+    paths: [".github/workflows/bus-probe.yml"]
+permissions:
+  contents: read
+jobs:
+  files:
+    strategy:
+      fail-fast: false
+      matrix: {machine: [1, 2, 3, 4, 5]}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -sS -m 15 -o /dev/null https://www.data.go.kr/ || exit 0
+          cat > /tmp/p.py <<'P'
+          import sys; sys.path.insert(0, ".")
+          from buildings.sources import portal_file, decode
+          for d in ("15123950", "15124068", "15124064", "15123988", "15124009"):
+              try:
+                  name, raw = portal_file(d); lines = decode(raw).splitlines()
+                  print("FILE", d, name, len(raw), len(lines)); print("\n".join("ROW " + l for l in lines[:4] + lines[len(lines)//2:len(lines)//2+2]))
+              except Exception as e: print("FILE", d, "failed", repr(e)[:200])
+          P
+          python3 /tmp/p.py
