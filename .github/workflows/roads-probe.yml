@@ -1,0 +1,20 @@
+name: Check the road map copy
+on:
+  push:
+    paths: [".github/workflows/roads-probe.yml"]
+permissions:
+  contents: read
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/mapsmithlab/durumap/releases/tags/nodelink-20261221 --jq '.name, .author.login, .created_at, .body, (.assets[] | "\(.name) \(.size) \(.digest) \(.browser_download_url)")'
+          gh api repos/mapsmithlab/durumap --jq '[.owner.type, .created_at, .pushed_at, .license.spdx_id, .description] | @tsv'
+          mkdir -p copy && cd copy
+          gh release download nodelink-20261221 --repo mapsmithlab/durumap
+          ls -l; sha256sum *
+          for z in *.zip; do [ -f "$z" ] && python3 -m zipfile -l "$z"; done || true
