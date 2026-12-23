@@ -154,7 +154,8 @@ def test_enrich_leaves_buildings_without_a_coordinate_empty(tmp_path):
     file.write_text(json.dumps({"complexes": [{"lat": 37.5, "lng": 127.0}, {"lat": None, "lng": None}]}))
     enrich.main(tmp_path)
     near, unknown = json.loads(file.read_text())["complexes"]
-    assert near["commute"] == {"stations": [[0, 2]]}
+    assert near["commute"] == {"stations": [[0, 2]], "nearest_stations": [
+        {"name": "가역", "line": "1호선", "lines": ["1호선"], "m": 111}]}
     assert unknown["commute"] is None
 
 
