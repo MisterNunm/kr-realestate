@@ -2,7 +2,7 @@ import { $, h } from './dom.js';
 import { loadDeals, loadRail } from './data.js';
 import { commuteTo, findStation, KEY_STATIONS } from './filter.js';
 import { priceChart } from './chart.js';
-import { area, areaShort, count, DEAL_NAMES, isoDate, money, NONE, parking, TYPE_NAMES } from './format.js';
+import { area, areaShort, count, DEAL_NAMES, floorName, isoDate, money, NONE, parking, TYPE_NAMES } from './format.js';
 
 const PAGE = 50;
 const dialog = $('detail');
@@ -34,7 +34,7 @@ export async function openDetail({ c, b, region, type, coverage, deal, areaIndex
         fact('세대수', c.parking?.units && `${count(c.parking.units)}세대`),
         fact('주차', parking(c.parking)),
         fact('배정 초등학교', c.school?.names?.length && `${c.school.names.join(', ')}${c.school.basis ? ` (${c.school.basis})` : ''}`),
-        fact('면적', c.areas.map((m2, i) => area(m2, c.supply?.[i])).join(' / '))),
+        fact('면적', areaList(c))),
       h('h3', {}, '실거래가'), deals,
       h('h3', {}, '대중교통'), commuteBox,
       h('h3', {}, '도로와 운전 시간'), roads(c.road),
@@ -59,13 +59,23 @@ export async function openDetail({ c, b, region, type, coverage, deal, areaIndex
   await load();
 }
 
+function areaList(c) {
+  const all = c.areas.map((m2, i) => area(m2, c.supply?.[i])).join(' / ');
+  if (c.areas.length <= 6) return all;
+  const span = `전용 ${areaShort(c.areas[0])} ~ ${areaShort(c.areas.at(-1))}, ${c.areas.length}개 면적`;
+  return h('details', {}, h('summary', {}, span), all);
+}
+
 function dealView(all, c, coverage, deal, areaIndex, host) {
   if (!all.length) return h('p', { class: 'empty' }, '수집 기간 안에 거래가 없습니다.');
   const n = c.areas.map((_, i) => all.filter((d) => d.a === i).length);
   const select = h('select', { onchange: draw }, c.areas.map((m2, i) => n[i] > 0 && h('option', { value: i }, `${area(m2, c.supply?.[i])} - ${count(n[i])}건`)));
-  if (n[areaIndex]) select.value = areaIndex;
   const mode = h('select', { onchange: draw }, h('option', { value: 'sale' }, '매매와 전세'), h('option', { value: 'wolse' }, '월세'));
-  if (deal === 'wolse') mode.value = 'wolse';
+  const wolseOnly = !all.some((d) => d.deal !== 'wolse' && (areaIndex == null || d.a === areaIndex));
+  if (deal === 'wolse' || wolseOnly) mode.value = 'wolse';
+  // Without a chosen area, start with the one that has the most deals of this kind.
+  const inMode = c.areas.map((_, i) => all.filter((d) => d.a === i && (d.deal === 'wolse') === (mode.value === 'wolse')).length);
+  select.value = n[areaIndex] ? areaIndex : inMode.indexOf(Math.max(...inMode));
   const renewals = h('input', { type: 'checkbox', onchange: draw });
   const chart = h('div');
   const table = h('div');
@@ -93,14 +103,16 @@ function dealTable(deals, c) {
       body.append(h('tr', { class: d.cancelled ? 'cancelled' : null },
         h('td', {}, isoDate(d.year, d.day)), h('td', {}, DEAL_NAMES[d.deal]),
         h('td', { class: 'n' }, d.deal === 'wolse' ? `${money(d.price)} / ${count(d.rent)}만` : money(d.price)),
-        h('td', { class: 'n' }, d.floor == null ? '-' : `${d.floor}층`),
+        h('td', { class: 'n' }, floorName(d.floor)),
         h('td', { class: 'n' }, areaShort(c.areas[d.a])), h('td', {}, notes)));
     }
     at += PAGE;
     more.hidden = at >= deals.length;
   }
   add();
-  return h('div', {}, h('div', { class: 'tablewrap' }, h('table', {},
+  const note = deals.some((d) => d.cancelled)
+    && h('p', { class: 'sub' }, '해제된 거래 옆에 같은 금액의 거래가 있으면, 해제 뒤 다시 신고된 계약일 수 있습니다.');
+  return h('div', {}, note, h('div', { class: 'tablewrap' }, h('table', {},
     h('thead', {}, h('tr', {}, h('th', {}, '계약일'), h('th', {}, '유형'), h('th', { class: 'n' }, '금액'), h('th', { class: 'n' }, '층'), h('th', { class: 'n' }, '전용'), h('th', {}, '비고'))), body)), more);
 }
 
