@@ -15,10 +15,12 @@ from datetime import date
 from buildings.api import ApiError, Client, fill, read_cache, write_cache
 
 from .nearby import metres
+from .stops import NOT_A_STOP, digits
 
 SERVICE = "BusRouteInfoInqireService"
 CITIES = ["23"] + [str(31000 + n) for n in (*range(10, 280, 10), 320, 350, 370, 380)]
 REFRESH_DAYS = 25
+COMPLETE = 0.98  # a few routes never answer
 DAILY_LIMIT = 9000  # lookups per kind; the API allows 10,000 a day
 MINUTES = 45  # per kind of lookup. The API answers about 15 lookups a minute by day, so the workflow starts itself again
 WORKERS = 8  # the API refuses more than 30 callers at once, all its users together
@@ -90,6 +92,7 @@ def forget_old(path):
 def collect(client, raw, limit=DAILY_LIMIT):
     routes = route_list(client)
     print(f"{len(routes)} routes in {len(CITIES)} cities")
+    write_cache(f"{raw}/tago-bus-list.jsonl.gz", dict.fromkeys(routes, 1))
     missing = added = 0
     for name, get in (("info", info), ("stops", stops)):
         path = f"{raw}/tago-bus-{name}.jsonl.gz"
@@ -129,15 +132,18 @@ def speed_kind(type_):
 def load(raw, speeds, log=print):
     """The data for bus.Buses. speeds: km/h along the straight lines between stops, per speed_kind."""
     details, orders = read_cache(f"{raw}/tago-bus-info.jsonl.gz"), read_cache(f"{raw}/tago-bus-stops.jsonl.gz")
+    wanted_keys = read_cache(f"{raw}/tago-bus-list.jsonl.gz").keys()
+    complete = bool(wanted_keys) and len(wanted_keys & details.keys() & orders.keys()) >= COMPLETE * len(wanted_keys)
     stops, index, routes = [], {}, []
     for key, detail in details.items():
         order = without_lost_stops(orders.get(key, {}).get("stops", []))
+        order = [stop for stop in order if not NOT_A_STOP.search(stop[1])]
         if len(order) < 2:
             continue
         for id_, name, lat, lng in order:
             if id_ not in index:
                 index[id_] = len(stops)
-                stops.append([name, lat, lng])
+                stops.append([name, lat, lng, digits(id_)])
         along = [0.0]
         for a, b in zip(order, order[1:]):
             along.append(along[-1] + metres(*a[2:], *b[2:]))
@@ -145,8 +151,8 @@ def load(raw, speeds, log=print):
         every = int(detail["every"]) if str(detail["every"] or "").isdigit() else 0
         routes.append([detail["name"], every or None, [index[stop[0]] for stop in order],
                        [round(metres_ / pace, 1) for metres_ in along]])
-    log(f"{len(routes)} routes in 인천 and 경기, {sum(r[1] is not None for r in routes)} with an interval, {len(stops)} stops")
-    return {"stops": stops, "routes": routes}
+    log(f"{len(routes)} routes in 인천 and 경기, {sum(r[1] is not None for r in routes)} with an interval, {len(stops)} stops, complete: {complete}")
+    return {"stops": stops, "routes": routes, "complete": complete}
 
 
 if __name__ == "__main__":
