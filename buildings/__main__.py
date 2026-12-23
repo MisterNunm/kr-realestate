@@ -128,7 +128,7 @@ def collect(path, limit, minutes):
     spots = places.Places.load(ADDRESS_POINTS, "위치정보요약DB")
     if spots:
         print("located by the address file:", spots.apply(records, USED))
-    zips, rest = shapes.files(folder), records
+    zips, rest, sites = shapes.files(folder), records, None
     if zips:
         sites = shapes.site_centres(zips, records)
         check_places(records, "site", sites.find)
@@ -152,7 +152,14 @@ def collect(path, limit, minutes):
     check_schools(records, shops, zones)
     for record in records:
         if record["lat"]:
-            record["school"] = zones.at(record["lat"], record["lng"], margin(record))
+            # Every 동 counts, because a 통학구역 can end inside a 단지.
+            dongs = shapes.homes_of(sites, record) if sites else ()
+            record["school"] = (schools.merge([(name, zones.at(lat, lng)) for name, lat, lng in dongs])
+                                or zones.at(record["lat"], record["lng"], margin(record)))
+            if record["school"] and not dongs:
+                near = zones.near(record["lat"], record["lng"], 200 if (record["units"] or 0) >= 300 else 50)
+                record["school"].update({"near": near} if near else {})
+    check_split(records)
     apply_caches(records, folder)
     if key and limit:
         look_up(client, records, folder, limit, minutes - (time.monotonic() - start) / 60)
@@ -211,6 +218,15 @@ def check_schools(records, shops, zones):
                 print(f"school from a shop point, {'300+' if large else 'under 300'} 세대, margin {metres} m:",
                       f"{len(given) / len(pairs):.1%} given, {sum(a == b for a, b in given) / len(given):.2%} right,",
                       f"{len(pairs)} 단지")
+
+
+def check_split(records):
+    split = [r for r in records if (r["school"] or {}).get("split")]
+    print("단지 in more than one 통학구역:", len(split), "of", sum(bool(r["school"]) for r in records),
+          "- not tested per building, with another zone near:", sum("near" in (r["school"] or {}) for r in records))
+    for record in sorted(split, key=lambda r: -(r["units"] or 0))[:12]:
+        print(" ", record["names"][0], record["dong"], record["units"],
+              [(part["names"], part["count"], part["buildings"][:4]) for part in record["school"]["by"]])
 
 
 def main():
