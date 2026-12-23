@@ -90,14 +90,16 @@ def collect(path, limit, minutes):
     start = time.monotonic()
     if key and limit and not (client.reachable() and api.smoke(client)):
         raise SystemExit("The APIs do not answer properly from this machine. Run the workflow again.")
-    from . import places, schools, sources  # needs requirements.txt
+    from . import places, schools, shapes, sources  # needs requirements.txt
 
     def file(dataset):
         name, raw = sources.portal_file(dataset)
         print(name)
         return raw
 
-    records = match.from_id_file(sources.rows(file(sources.ID_FILE)), set(regions.SIDO))
+    name, raw = sources.portal_file(sources.ID_FILE)
+    print(name)
+    records = match.from_id_file(sources.rows(raw), set(regions.SIDO), sources.file_date(name))
     seoul_records = [r for r in records if r["region"][:2] == "11"]
     before = len(seoul_records)
     seoul = sources.seoul_list()
@@ -126,6 +128,16 @@ def collect(path, limit, minutes):
     spots = places.Places.load(ADDRESS_POINTS, "위치정보요약DB")
     if spots:
         print("located by the address file:", spots.apply(records, USED))
+    zips = shapes.files(folder)
+    if zips:
+        name = " ".join(map(os.path.basename, zips))
+        points = f"{folder}/site-points.jsonl.gz"
+        sites = places.Places.load(points, name)
+        if not sites:
+            sites = shapes.site_centres(zips, records)
+            sites.save(points, name)
+        check_places(records, "site", sites.find)
+        print("located by building shapes:", sites.apply(records, USED))
     info = sources.portal_info(sources.SHOPS)
     shops = places.Places.load(f"{folder}/shop-points.jsonl.gz", info[0])
     if not shops:  # a new file four times a year, and a slow download
@@ -135,14 +147,12 @@ def collect(path, limit, minutes):
         print(f"{info[0]}: {used} shops used")
     print("shop points:", len(shops.points))
     check_places(records, "shop", shops.find)
-    check_places(records, "estimated", shops.estimate)
-    print("located by shops:", shops.apply(records, USED))
-    print("estimated from the neighbours on the road:", shops.apply(records, USED, estimate=True))
+    print("located by shops:", shops.apply(records, USED, "shop"))
 
     zones = schools.Zones(file(sources.ZONE_FILE), sources.portal_standard(sources.LINK_TABLE))
     for record in records:
         if record["lat"]:
-            record["school"] = zones.at(record["lat"], record["lng"], 100 if record.get("approx") else 0)
+            record["school"] = zones.at(record["lat"], record["lng"], margin(record))
     apply_caches(records, folder)
     if key and limit:
         look_up(client, records, folder, limit, minutes - (time.monotonic() - start) / 60)
@@ -161,6 +171,16 @@ def locate(path, files):
     spots.keep(enrich.load(path))
     spots.save(ADDRESS_POINTS, "위치정보요약DB")
     print(f"{ADDRESS_POINTS}: {len(spots.points)} 단지 addresses")
+
+
+def margin(record):
+    """Metres around a point in which the 통학구역 must not change, or the school stays empty.
+
+    90% of the shop points are closer than this to the Seoul list, for that size of 단지.
+    """
+    if record["point"] != "shop":
+        return 0
+    return 200 if record["type"] == "apt" and (record["units"] or 300) >= 300 else 100
 
 
 def check_places(records, name, find):

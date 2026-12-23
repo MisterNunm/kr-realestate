@@ -217,6 +217,13 @@ def register_spaces(recap, title):
     return sum(map(count, recap)) or sum(map(count, title)) or None
 
 
+def register_households(recap, title):
+    """세대수 of the site if the register has it, else the sum over its buildings."""
+    def count(items):
+        return sum(number(item.get("hhldCnt")) or 0 for item in items)
+    return count(recap) or count(title) or None
+
+
 def apply_register(records, cache):
     """Only for lots with a single 단지, because the register counts the whole lot."""
     lots = {}
@@ -224,8 +231,14 @@ def apply_register(records, cache):
         if lot_params(record):
             lots.setdefault(" ".join(lot_params(record).values()), []).append(record)
     for lot, group in lots.items():
-        if lot in cache and len(group) == 1 and not group[0]["parking"]:
-            recap, title = cache[lot]
+        if lot not in cache or len(group) != 1:
+            continue
+        recap, title = cache[lot]
+        households = register_households(recap, title)
+        if not group[0]["units"] and group[0]["type"] == "apt" and households:
+            group[0]["units"] = households
+            group[0]["units_from"] = {"source": "건축물대장", "date": None}
+        if not group[0]["parking"]:
             total = spaces(register_spaces(recap, title), group[0]["units"])
             if total:
                 group[0]["parking"] = {"total": total, "above": None, "below": None,

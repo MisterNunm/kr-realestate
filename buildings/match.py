@@ -5,6 +5,7 @@ import re
 
 from .regions import group
 
+SEOUL = "서울시 공동주택 아파트 정보"
 KINDS = {"1": "apt", "2": "villa", "3": "villa"}  # 아파트, 연립, 다세대
 
 
@@ -120,7 +121,7 @@ def add_kapt_addresses(records, bases):
     return counts
 
 
-def from_id_file(rows, regions):
+def from_id_file(rows, regions, date=None):
     """Records of the 단지 식별정보 file for the given 시도 codes."""
     out = []
     for row in rows:
@@ -134,6 +135,7 @@ def from_id_file(rows, regions):
             "jibun": jibun, "bjd": row["필지고유번호"][:10], "road": row["도로명주소"],
             "type": KINDS[row["단지종류"]], "names": list(dict.fromkeys(n for n in names if n)),
             "built": year(row["사용승인일"]), "units": number(row["세대수"]),
+            "units_from": {"source": "한국부동산원 단지 식별정보", "date": date},
             "lat": None, "lng": None, "parking": None, "school": None,
         })
     return out
@@ -214,6 +216,7 @@ def add_seoul(records, seoul):
                 "source_id": row["k-아파트코드"], "region": region, "gu": row["주소(시군구)"],
                 "dong": dong, "jibun": lot, "bjd": None, "road": road, "type": "apt",
                 "names": [], "built": built, "units": units,
+                "units_from": {"source": SEOUL, "date": None},
                 "lat": None, "lng": None, "parking": None, "school": None,
             }
             records.append(record)
@@ -224,8 +227,8 @@ def add_seoul(records, seoul):
         total = spaces(row["주차대수"], units)
         if total:
             record["parking"] = {"total": total, "above": None, "below": None,
-                                 "units": units, "source": "서울시 공동주택 아파트 정보"}
+                                 "units": units, "source": SEOUL}
         lng, lat = number(row["좌표X"]), number(row["좌표Y"])
         if lat and lng and 37.4 < lat < 37.72 and 126.7 < lng < 127.2:
-            record["lat"], record["lng"] = lat, lng
+            record["lat"], record["lng"], record["point"] = lat, lng, "official"
     return counts
