@@ -44,9 +44,10 @@ jobs:
         run: |
           [ "$ON_MAIN" = true ] && set -- || set -- 23,31020 60
           python -m pipeline.commute.tago_bus raw "$@"
-      - run: python -m pipeline.commute.build_bus download out/commute-bus.json.gz raw
+      - if: ${{ steps.lookup.outputs.added == 'true' }}
+        run: python -m pipeline.commute.build_bus download out/commute-bus.json.gz raw
       - name: Publish
-        if: ${{ env.ON_MAIN == 'true' }}
+        if: ${{ env.ON_MAIN == 'true' && steps.lookup.outputs.added == 'true' }}
         run: |
           gh release upload raw-data raw/tago-bus-*.jsonl.gz out/commute-bus.json.gz --clobber
           gh workflow run publish.yml --ref main
