@@ -7,6 +7,8 @@ from .api import SERVICES, ApiError, GaveUp, QuotaExceeded
 from .regions import SIDO
 
 START_YEAR = 2017
+# DONE: nothing is missing. LATER: the daily limit is used up. AGAIN: run again now.
+DONE, LATER, AGAIN, BROKEN = "done", "later", "again", "broken"
 WORKERS = 4
 MAX_GAVE_UP = 8  # failing months per API before the run stops asking it
 
@@ -22,19 +24,19 @@ def recent_months(today, count):
 
 
 def collect(client, store, today, refresh=3, minutes=300, clock=time.monotonic, log=print):
-    """Newest year first, so the site is useful before the backfill ends.
+    """One 시도 after the other, newest year first, so the site is useful early.
 
-    Return True when nothing is missing. Every finished year is saved, so an
-    interrupted or quota-limited run continues where it stopped.
+    Every finished year is saved, so the next run continues where this one
+    stopped. Return DONE, LATER, AGAIN or BROKEN.
     """
     deadline = clock() + minutes * 60
     recent = recent_months(today, refresh)
     stopped = {}
     gave_up = {kind: [] for kind in SERVICES}
-    failed = False
+    outcome = set()
 
-    for year in range(today.year, START_YEAR - 1, -1):
-        for sido, (_, regions) in SIDO.items():
+    for sido, (_, regions) in SIDO.items():
+        for year in range(today.year, START_YEAR - 1, -1):
             for kind in SERVICES:
                 if kind in stopped:
                     continue
@@ -55,13 +57,16 @@ def collect(client, store, today, refresh=3, minutes=300, clock=time.monotonic, 
                         return client.month(kind, *key)
                     except QuotaExceeded as error:
                         stopped[kind] = f"daily limit reached: {error}"
+                        outcome.add(LATER)
                     except GaveUp as error:
                         log(str(error))
                         gave_up[kind].append(key)
+                        outcome.add(AGAIN)
                         if len(gave_up[kind]) >= MAX_GAVE_UP:
                             stopped[kind] = "too many months failed"
                     except ApiError as error:
                         stopped[kind] = str(error)
+                        outcome.add(BROKEN)
                     return None
 
                 with ThreadPoolExecutor(WORKERS) as pool:
@@ -69,7 +74,6 @@ def collect(client, store, today, refresh=3, minutes=300, clock=time.monotonic, 
                 done = 0
                 for (region, month), items in zip(todo, results):
                     if items is None:
-                        failed = True
                         continue
                     done += 1
                     records[region, month] = {
@@ -81,7 +85,7 @@ def collect(client, store, today, refresh=3, minutes=300, clock=time.monotonic, 
                 log(f"{'/'.join(kind)} {sido} {year}: fetched {done} of {len(todo)} months, {rows} rows stored")
                 if clock() > deadline:
                     log("Time limit reached, the next run continues from here.")
-                    return False
+                    return BROKEN if BROKEN in outcome else AGAIN
     for kind, reason in stopped.items():
         log(f"{'/'.join(kind)} stopped: {reason}")
-    return not failed and not stopped
+    return next((o for o in (BROKEN, AGAIN, LATER) if o in outcome), DONE)

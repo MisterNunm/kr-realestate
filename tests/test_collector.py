@@ -131,15 +131,15 @@ class PipelineTest(unittest.TestCase):
 
     def test_backfill_resume_and_refresh(self):
         fake = FakeApi(limit=10)
-        self.assertFalse(self.run_collect(fake))
+        self.assertEqual(self.run_collect(fake), collect.LATER)
         fake = FakeApi()
-        self.assertTrue(self.run_collect(fake))
+        self.assertEqual(self.run_collect(fake), collect.DONE)
         self.assertLess(len(fake.calls), 2 * 2 * 24)
         fake = FakeApi()
-        self.assertTrue(self.run_collect(fake))
+        self.assertEqual(self.run_collect(fake), collect.DONE)
         self.assertEqual(fake.calls, [])  # same day, nothing left
         fake = FakeApi()
-        self.assertTrue(self.run_collect(fake, TODAY + datetime.timedelta(1)))
+        self.assertEqual(self.run_collect(fake, TODAY + datetime.timedelta(1)), collect.DONE)
         self.assertEqual({c[2] for c in fake.calls}, {"202610", "202611", "202612"})
         self.assertEqual(len(fake.calls), 12)
 
@@ -148,7 +148,7 @@ class PipelineTest(unittest.TestCase):
 
         def flaky(url):
             return (500, b"") if "LAWD_CD=11140&DEAL_YMD=202605" in url else fake(url)
-        self.assertFalse(self.run_collect(flaky))
+        self.assertEqual(self.run_collect(flaky), collect.AGAIN)
         records = self.store.load(TRADE, "11", 2026)
         self.assertEqual(len(records), 23)
         self.assertNotIn(("11140", "202605"), records)
@@ -156,8 +156,17 @@ class PipelineTest(unittest.TestCase):
 
     def test_api_that_is_down_is_left_alone(self):
         calls = []
-        self.assertFalse(self.run_collect(lambda url: (calls.append(url), (500, b""))[1]))
+        self.assertEqual(self.run_collect(lambda url: (calls.append(url), (500, b""))[1]), collect.AGAIN)
         self.assertLess(len(calls), 2 * 5 * (collect.MAX_GAVE_UP + collect.WORKERS))
+
+    def test_refused_key_is_an_error(self):
+        self.assertEqual(self.run_collect(lambda url: (200, refusal("30"))), collect.BROKEN)
+
+    def test_time_limit_asks_for_another_run(self):
+        ticks = iter(range(0, 10**6, 30))
+        outcome = collect.collect(api.Client("test-key", get=FakeApi(), sleep=lambda s: None), self.store,
+                                  TODAY, minutes=5, clock=lambda: next(ticks), **QUIET)
+        self.assertEqual(outcome, collect.AGAIN)
 
     def test_build_files(self):
         self.run_collect(FakeApi())
