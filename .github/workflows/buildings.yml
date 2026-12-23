@@ -16,6 +16,7 @@ permissions:
   actions: write # starts the page build
 env:
   DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+  JUSO_COORD_KEY: ${{ secrets.JUSO_COORD_KEY }}
   GH_TOKEN: ${{ github.token }}
   PYTHONUNBUFFERED: "1"
   ATTEMPT: ${{ inputs.attempt || '1' }}
@@ -40,7 +41,9 @@ jobs:
       - name: Get earlier answers
         run: sh .github/buildings-answers.sh
       - name: Collect the public files
-        run: python3 -m buildings collect --limit 0
+        run: |
+          [ "$ON_MAIN" = true ] && points=20000 || points=80
+          python3 -m buildings collect --limit 0 --points $points
       - name: Test the match on this year's deals
         run: |
           mkdir -p deals
@@ -52,7 +55,7 @@ jobs:
       - name: Publish
         if: ${{ env.ON_MAIN == 'true' }}
         run: |
-          for name in buildings kapt-list shop-points; do
+          for name in buildings kapt-list shop-points juso; do
             [ ! -f "raw/$name.jsonl.gz" ] || gh release upload raw-data "raw/$name.jsonl.gz" --clobber
           done
           gh workflow run publish.yml --ref main

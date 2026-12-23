@@ -10,6 +10,7 @@
 | 단지 list, 지번, 도로명주소, 세대수, 사용승인일 | [한국부동산원 단지 식별정보](https://www.data.go.kr/data/15106861/fileData.do) | No |
 | 주차, coordinates (서울) | [서울시 공동주택 아파트 정보](https://data.seoul.go.kr/dataList/OA-15818/S/1/datasetView.do) | No |
 | Coordinates of other 단지 | [소상공인시장진흥공단 상가(상권)정보](https://www.data.go.kr/data/15083033/fileData.do): the point of a shop on the same lot or road address | No |
+| Better coordinates of 단지 with a deal | [주소별 좌표정보 API](https://www.data.go.kr/data/15056663/openapi.do): the entrance of the road address in the deal | `JUSO_COORD_KEY` |
 | 통학구역 | [초등학교통학구역](https://www.data.go.kr/data/15159265/fileData.do) and [학교학구도연계정보](https://www.data.go.kr/data/15021158/standard.do) | No |
 | 주차 with 지상/지하 | K-apt [단지 목록](https://www.data.go.kr/data/15057332/openapi.do) and [기본 정보](https://www.data.go.kr/data/15058453/openapi.do) APIs | `DATA_GO_KR_KEY` |
 | 주차 of other 아파트, 공급면적 | [건축물대장 API](https://www.data.go.kr/data/15134735/openapi.do) | `DATA_GO_KR_KEY` |
@@ -22,7 +23,7 @@ K-apt's own Excel file is not used, because the site refuses automated downloads
 
 ## Adding the address coordinates file
 
-The 도로명주소 [위치정보요약DB](https://www.data.go.kr/data/15050410/fileData.do) would locate nearly every 단지.
+The 도로명주소 [위치정보요약DB](https://www.data.go.kr/data/15050410/fileData.do) would locate nearly every 단지. It is only needed if the 좌표정보 API is not enough.
 
 The file is given out after an application on juso.go.kr, so do not add it to this public repo or its releases. Only the coordinates of our 단지 are published.
 

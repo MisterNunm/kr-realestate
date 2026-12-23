@@ -9,7 +9,7 @@ import unittest
 import zipfile
 from unittest import mock
 
-from buildings import api, deals, enrich, match, places, supply
+from buildings import api, deals, enrich, juso, match, places, supply
 
 
 def id_row(number, address, name, road, kind="1", built="2003-12-26", units="100"):
@@ -119,12 +119,29 @@ class Matching(unittest.TestCase):
 class Deals(unittest.TestCase):
     def test_new_apartments(self):
         known = match.from_id_file([id_row("a", "서울특별시 동작구 가상동 1", "하나아파트", "가상로 1")], {"11"})
-        item = {"umdNm": "가상동", "jibun": "1", "aptNm": "하나", "buildYear": "2003"}
+        item = {"umdNm": "가상동", "jibun": "1", "aptNm": "하나", "buildYear": "2003", "sggCd": "11590", "umdCd": "10500",
+                "roadNmSggCd": "11590", "roadNmCd": "4100050", "roadNmbCd": "0", "roadNmBonbun": "00059", "roadNmBubun": "00002"}
         with tempfile.TemporaryDirectory() as folder:
             enrich.save(f"{folder}/apt-trade-11-2026.jsonl.gz", [{"region": "11590", "month": "202601", "items": [
                 item, {**item, "jibun": "5", "aptNm": "새단지", "buildYear": "2026"}]}])
-            records = deals.new_apartments(folder, known, 2026)
+            buildings, dongs = deals.apartments(folder, 2026)
+        records = deals.new_apartments(buildings, known)
         self.assertEqual([(r["names"], r["bjd"]) for r in records], [(["새단지"], "1159010500")])
+        self.assertEqual(deals.addresses(buildings, dongs)["11590", "가상동", "1"],
+                         "1159010500 115904100050 0 59 2")
+
+    def test_rent_spells_the_road_differently(self):
+        self.assertEqual(deals.road_codes({"roadnmsggcd": "11110", "roadnmcd": "4100030", "roadnmbcd": "0",
+                                           "roadnmbonbun": "00055", "roadnmbubun": "00000"}), "111104100030 0 55 0")
+        self.assertIsNone(deals.road_codes({"roadnmsggcd": "11110"}))
+
+    def test_juso_answers(self):
+        def text(code, **item):
+            return json.dumps({"results": {"common": {"errorCode": code}, "juso": [item]}})
+        self.assertEqual(juso.parse(text("0", entX="953900.1", entY="1952000.2")), [953900.1, 1952000.2])
+        self.assertIsNone(juso.parse(text("0", entX="", entY="")))
+        for wrong in (text("E0001"), "<html>"):
+            self.assertRaises(api.ApiError, juso.parse, wrong)
 
     def test_one_record_per_lot(self):
         known = [{"region": "11590", "dong": "가상동", "bjd": "1159010500"}]
