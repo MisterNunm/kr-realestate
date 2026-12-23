@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { area, isoDate, money, parking } from '../site/js/format.js';
+import { area, floorName, isoDate, money, parking } from '../site/js/format.js';
 import { commuteTo, DEFAULTS, findStation, fromHash, search, toHash } from '../site/js/filter.js';
 import { median, monthly, niceTicks } from '../site/js/chart.js';
 import { pickDeals } from '../site/js/data.js';
@@ -20,6 +20,12 @@ test('money and area', () => {
 test('day of year handles leap years', () => {
   assert.equal(isoDate(2024, 60), '2024-02-29');
   assert.equal(isoDate(2025, 60), '2025-03-01');
+});
+
+test('basement floors', () => {
+  assert.equal(floorName(-1), '지하 1층');
+  assert.equal(floorName(12), '12층');
+  assert.equal(floorName(null), '-');
 });
 
 test('parking says nothing when the total is unknown', () => {
