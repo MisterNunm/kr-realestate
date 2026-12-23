@@ -130,12 +130,7 @@ def collect(path, limit, minutes):
         print("located by the address file:", spots.apply(records, USED))
     zips = shapes.files(folder)
     if zips:
-        name = " ".join(map(os.path.basename, zips))
-        points = f"{folder}/site-points.jsonl.gz"
-        sites = places.Places.load(points, name)
-        if not sites:
-            sites = shapes.site_centres(zips, records)
-            sites.save(points, name)
+        sites = shapes.site_centres(zips, records)
         check_places(records, "site", sites.find)
         print("located by building shapes:", sites.apply(records, USED))
     info = sources.portal_info(sources.SHOPS)
