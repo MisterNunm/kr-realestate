@@ -29,9 +29,11 @@ export function metres(a, b) {
   return 2 * 6371008.8 * Math.asin(Math.sqrt(h));
 }
 
-/** The station closest in a straight line, or null when none is listed for this building. */
+/** The station closest in a straight line, as {name, lines, m}, or null when none is listed for this building. */
 export function nearestStation(c, rail) {
-  const all = (c.commute?.stations ?? []).map(([i]) => ({ ...rail.stations[i], m: metres(c, rail.stations[i]) }));
+  const measured = c.commute?.nearest_stations?.[0];
+  if (measured) return measured;
+  const all = (c.commute?.stations ?? []).map(([i]) => ({ name: rail.stations[i].name, lines: rail.stations[i].lines.map((l) => l.name), m: metres(c, rail.stations[i]) }));
   return all.length ? all.reduce((a, b) => (b.m < a.m ? b : a)) : null;
 }
 

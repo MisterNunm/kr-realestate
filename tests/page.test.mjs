@@ -123,9 +123,11 @@ test('nothing worked out from an estimated location is shown', () => {
 });
 
 test('nearest station by straight line, with a readable distance', () => {
-  const rail = { stations: [{ name: '가', lat: 37.5, lng: 127 }, { name: '나', lat: 37.51, lng: 127 }] };
+  const rail = { stations: [{ name: '가', lines: [{ name: 'A' }], lat: 37.5, lng: 127 }, { name: '나', lines: [{ name: 'B' }], lat: 37.51, lng: 127 }] };
   const near = nearestStation({ lat: 37.508, lng: 127, commute: { stations: [[0, 3], [1, 4]] } }, rail);
-  assert.equal(near.name, '나');
+  assert.deepEqual([near.name, near.lines], ['나', ['B']]);
+  const measured = { name: '다', lines: ['C'], m: 90 };
+  assert.equal(nearestStation({ commute: { stations: [], nearest_stations: [measured] } }, rail), measured);
   assert.equal(distance(near.m), '220m');
   assert.equal(distance(1234), '1.2km');
   assert.equal(nearestStation({ lat: 37.5, lng: 127, commute: { stations: [] } }, rail), null);

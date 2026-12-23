@@ -50,7 +50,7 @@ export async function openDetail({ c, b, region, type, coverage, deal, areaIndex
       const near = nearestStation(c, rail);
       station.className = near ? '' : 'none';
       station.replaceChildren(...(near
-        ? [`${near.name} (${near.lines.map((l) => l.name).join(', ')}), 직선거리 ${distance(near.m)}`, source(rail.stations_basis, c)]
+        ? [`${near.name} (${near.lines.join(', ')}), 직선거리 ${distance(near.m)}`, source(rail.stations_basis, c)]
         : ['2km 안에 역이 없습니다.']));
     }, () => station.replaceChildren('역 자료를 불러오지 못했습니다.'));
   }
@@ -93,10 +93,11 @@ function homeFacts(c) {
 
 function busStop(c) {
   const stop = c.commute?.bus?.stops?.[0];
-  if (!stop) return sourced('가장 가까운 정류장', null);
-  const routes = stop.routes.map((r) => r.name);
+  // Files with measured stations have looked for a stop within 3 km, so none listed means there is none.
+  if (!stop) return sourced('가장 가까운 정류장', c.commute?.nearest_stations && c.commute.bus === null ? '3km 안에 정류장이 없습니다.' : null);
+  const routes = stop.routes && stop.routes.map((r) => r.name);
   return sourced('가장 가까운 정류장', `${stop.name}${stop.no ? ` (${stop.no})` : ''}, ${stop.m == null ? `도보 약 ${stop.walk}분` : `직선거리 ${distance(stop.m)}`}`,
-    routes.length > 0 && h('span', { class: 'sub' }, `버스 ${routes.join(', ')}`), source(c.commute.bus.stops_basis, c));
+    h('span', { class: 'sub' }, routes?.length ? `버스 ${routes.join(', ')}` : routes ? '서는 노선이 자료에 없습니다.' : '노선 정보 없음'), source(c.commute.bus.stops_basis, c));
 }
 
 function areaList(c) {
@@ -157,7 +158,7 @@ function dealTable(deals, c) {
 }
 
 function commute(c, rail, dest) {
-  const near = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '가까운 역'), h('th', { class: 'n' }, '도보'), h('th', {}, '노선과 배차 간격'))),
+  const near = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '가까운 역'), h('th', { class: 'n' }, '도보 (추정)'), h('th', {}, '노선과 배차 간격'))),
     h('tbody', {}, (c.commute.stations ?? []).map(([i, walk]) => h('tr', {}, h('td', {}, rail.stations[i].name), h('td', { class: 'n' }, `${walk}분`),
       h('td', {}, rail.stations[i].lines.map(headway).join(' / '))))));
   const out = h('tbody');
@@ -192,8 +193,8 @@ function buses(bus) {
   if (!bus?.stops?.length) return null;
   const name = (r) => (r.every == null ? r.name : `${r.name} (${r.every}분)`);
   return h('div', {}, h('br'), h('div', { class: 'tablewrap wrap' }, h('table', {},
-    h('thead', {}, h('tr', {}, h('th', {}, '가까운 정류장'), h('th', { class: 'n' }, '도보'), h('th', {}, '버스와 평일 배차 간격'))),
-    h('tbody', {}, bus.stops.map((x) => h('tr', {}, h('td', {}, x.name), h('td', { class: 'n' }, `${x.walk}분`), h('td', {}, x.routes.map((r, i) => [i ? ', ' : '', h('span', { class: 'keep' }, name(r))]))))))),
+    h('thead', {}, h('tr', {}, h('th', {}, '가까운 정류장'), h('th', { class: 'n' }, '직선거리'), h('th', { class: 'n' }, '도보 (추정)'), h('th', {}, '버스와 평일 배차 간격'))),
+    h('tbody', {}, bus.stops.map((x) => h('tr', {}, h('td', {}, x.name), h('td', { class: 'n' }, x.m == null ? '-' : distance(x.m)), h('td', { class: 'n' }, `${x.walk}분`), h('td', {}, !x.routes?.length ? NONE : x.routes.map((r, i) => [i ? ', ' : '', h('span', { class: 'keep' }, name(r))]))))))),
   bus.basis && h('p', { class: 'sub' }, bus.basis));
 }
 

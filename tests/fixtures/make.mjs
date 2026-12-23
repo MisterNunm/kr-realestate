@@ -32,8 +32,8 @@ export function make(out, { enriched = true } = {}) {
         built: int(1985, 2024), areas, units: { total: int(200, 700), source: '시험 자료', date: '2026-12-01', ...(i % 6 === 4 && { other: { total: 999, source: '다른 시험 자료' } }) }, ...(known && { point: i % 4 ? 'official' : 'shop' }), ...(known && i % 11 === 1 && { approx: true }), ...(known && { supply: areas.map((m) => +(m * 1.32).toFixed(2)) }),
         parking: known ? { total: int(200, 900), above: null, below: int(100, 200), units: int(200, 700), source: '시험 자료' } : null,
         school: known ? { names: i % 7 ? ['시험초등학교'] : ['시험초등학교', '예시초등학교'], basis: '시험 자료' } : null,
-        commute: known ? { stations: [[3 + (i % 3), int(3, 15)], [3 + ((i + 1) % 3), int(10, 25)]],
-          bus: i % 2 ? { stops: [{ name: '시험정류장', no: '99-001', m: 180, walk: 3, routes: [{ name: '시험1', every: 8 }, { name: '시험2', every: null }] }], stations: [[1, 14, '시험1']], stops_basis: '시험 자료, 2026-12-01 기준', basis: '시험 자료' } : null } : null,
+        commute: known ? { ...(i % 3 && { nearest_stations: [{ name: '시험1역', line: '시험선', lines: ['시험선', '시험2선'], m: 412 }] }), stations: [[3 + (i % 3), int(3, 15)], [3 + ((i + 1) % 3), int(10, 25)]],
+          bus: i % 2 ? { stops: [{ name: '시험정류장', no: '99-001', m: 180, walk: 3, routes: i % 5 === 3 ? null : [{ name: '시험1', every: 8 }, { name: '시험2', every: null }] }], stations: [[1, 14, '시험1']], stops_basis: '시험 자료, 2026-12-01 기준', basis: '시험 자료' } : null } : null,
         road: known ? { near: [{ name: '시험대로', m: int(50, 900) }], drive: [{ to: '강남역', peak: int(30, 60), offpeak: int(15, 29) }], note: i % 3 ? null : '시험용 안내 문장입니다.', basis: '시험 자료' } : null,
       };
     });
