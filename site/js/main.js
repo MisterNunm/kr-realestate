@@ -15,6 +15,9 @@ let meta, regions, state, open, hits = [], limit = PAGE, map, summary = [], rail
 const covered = () => regions.filter((r) => meta.coverage[state.type]?.[r.code]);
 const inScope = () => covered().filter((r) => (!state.sido || r.sido === state.sido) && (!state.region || r.code === state.region));
 
+/** Names such as 중구 repeat between 시도, so the 시도 is added while several are shown. */
+const regionName = (r) => (!state.sido && new Set(covered().map((x) => x.sido)).size > 1 ? `${r.sido} ${r.name}` : r.name);
+
 function options(select, items, all, value) {
   select.replaceChildren(...(all ? [h('option', { value: '' }, all)] : []), ...items.map(([v, label]) => h('option', { value: v }, label)));
   select.value = value;
@@ -29,7 +32,7 @@ function syncForm() {
   const sidos = [...new Set(covered().map((r) => r.sido))];
   state.sido = options(field.sido, sidos.map((x) => [x, x]), '전체', state.sido);
   const inSido = covered().filter((r) => !state.sido || r.sido === state.sido).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
-  state.region = options(field.region, inSido.map((r) => [r.code, r.name]), '전체', state.region);
+  state.region = options(field.region, inSido.map((r) => [r.code, regionName(r)]), '전체', state.region);
   const dongs = [...new Set((complexes.get(state.region) ?? []).map((c) => c.dong))].sort((a, b) => a.localeCompare(b, 'ko'));
   // Until the 구 has loaded, keep a 동 that came from a shared link.
   if (state.region && !complexes.has(state.region) && state.dong) dongs.push(state.dong);
@@ -74,31 +77,36 @@ async function refresh() {
   saveHash();
 }
 
+async function readyRail() {
+  if (rail) return;
+  const loaded = await loadRail();
+  const rest = loaded.stations.map((s) => s.name).filter((n) => !KEY_STATIONS.includes(n)).sort((a, b) => a.localeCompare(b, 'ko'));
+  $('stations').replaceChildren(...[...KEY_STATIONS, ...rest].map((n) => h('option', { value: n })));
+  rail = loaded;
+}
+
 /** A filter stays off until the data behind it exists, so it can never silently hide everything. */
 async function syncAvailability(scope) {
   const all = scope.flatMap((r) => complexes.get(r.code));
   const hasParking = all.some((c) => c.parking?.total != null && c.parking.units > 0);
   const hasCommute = all.some((c) => c.commute?.stations?.length);
-  if (hasCommute && !rail) {
-    rail = await loadRail().catch(() => null);
-    if (rail) {
-      const rest = rail.stations.map((s) => s.name).filter((n) => !KEY_STATIONS.includes(n)).sort((a, b) => a.localeCompare(b, 'ko'));
-      $('stations').replaceChildren(...[...KEY_STATIONS, ...rest].map((n) => h('option', { value: n })));
-    }
-  }
-  const commuteReady = hasCommute && !!rail;
+  // The station table is large, so it loads only once someone uses the commute filter.
+  let railFailed = false;
+  if (hasCommute && state.dest) await readyRail().catch(() => { railFailed = true; });
+  const commuteReady = hasCommute && !railFailed;
   field.parking.disabled = !hasParking;
   field.dest.disabled = field.mins.disabled = !commuteReady;
   if (!hasParking) field.parking.value = state.parking = '';
   if (!commuteReady) { field.dest.value = state.dest = ''; field.mins.value = state.mins = ''; }
   const withParking = all.filter((c) => c.parking?.total != null && c.parking.units > 0).length;
   const withCommute = all.filter((c) => c.commute?.stations?.length).length;
-  const waiting = [!hasParking && '주차', !commuteReady && '통근 시간'].filter(Boolean);
+  const waiting = [!hasParking && '주차', !hasCommute && '통근 시간'].filter(Boolean);
   const notes = [];
   if (waiting.length) notes.push(`${waiting.join(', ')} 자료는 아직 준비 중이라 필터를 쓸 수 없습니다.`);
   const partial = (label, n) => {
     if (n < all.length) notes.push(`${label} 자료가 있는 ${count(n)}개 단지에서만 찾습니다 (전체 ${count(all.length)}개).`);
   };
+  if (railFailed) notes.push('통근 시간 자료를 불러오지 못해 필터를 껐습니다. 새로 고쳐 주세요.');
   if (state.parking) partial('주차', withParking);
   if (commuteReady && state.dest && state.mins) partial('위치', withCommute);
   if (commuteReady && state.dest && findStation(rail, state.dest) < 0) notes.push(`"${state.dest}" 역을 찾을 수 없습니다. 목록에서 골라 주세요.`);
@@ -115,7 +123,7 @@ function item(x) {
   const others = x.rows.length > 1 ? ` 외 ${x.rows.length - 1}개 면적` : '';
   return h('li', {}, h('button', { type: 'button', onclick: () => show(x.key, t.a), onmouseenter: () => map?.highlight(x.key, true), onmouseleave: () => map?.highlight(x.key, false) },
     h('span', { class: 'name' }, x.c.name), h('span', { class: 'price' }, price),
-    h('span', { class: 'sub' }, [`${region.name} ${x.c.dong}`, x.c.built && `${x.c.built}년`].filter(Boolean).join(' / ')),
+    h('span', { class: 'sub' }, [`${regionName(region)} ${x.c.dong}`, x.c.built && `${x.c.built}년`].filter(Boolean).join(' / ')),
     h('span', { class: 'sub' }, `전용 ${areaShort(t.m2)}${others}, ${t.date}`)));
 }
 
@@ -195,6 +203,9 @@ $('view').addEventListener('click', () => {
   const on = $('main').classList.toggle('show-map');
   $('view').textContent = on ? '목록 보기' : '지도 보기';
   map?.resize();
+});
+document.addEventListener('focusin', (e) => {
+  if (e.target.matches('input[list=stations]')) readyRail().catch(() => {}); // refresh() reports a failure
 });
 setupDetail(() => { open = null; saveHash(); });
 
