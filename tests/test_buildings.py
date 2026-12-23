@@ -133,18 +133,20 @@ class Shapes(unittest.TestCase):
         self.assertIsNone(shapes.lot_of("115901050010012"))
         parts = {ext: io.BytesIO() for ext in ("shp", "shx", "dbf")}
         with shapefile.Writer(encoding="cp949", **parts) as writer:
-            for column in ("A0", "A2", "A4", "A9", "A24", "A25", "A26"):
+            for column in ("A0", "A2", "A4", "A9", "A13", "A24", "A25", "A26"):
                 writer.field(column, *(("N", 5) if column == "A26" else ("C", 60)))
             for x, use, jibun, name, floors in (
                     (0, "공동주택", 7, "101동", 15), (100, "공동주택", 7, "경비실", 1),
                     (900, "근린생활시설", 7, "", 5), (5000, "공동주택", 8, "가상파크 201동", 20)):
                 x += 198000
                 writer.poly([[[x, 545000], [x, 545010], [x + 10, 545010], [x + 10, 545000], [x, 545000]]])
-                writer.record("1", f"115901050010{jibun:03}0000", "서울특별시 동작구 가상동", use,
+                writer.record("1", f"115901050010{jibun:03}0000", "서울특별시 동작구 가상동", use, "2003-05-01",
                               name if " " in name else "", name, floors)
         records = [{"region": "11590", "dong": "가상동", "jibun": "7", "type": "apt", "road": None,
                     "lat": None, "lng": None, "names": ["가상"]}]
         moved = {**records[0], "jibun": "99", "names": ["가상파크"]}
+        sibling = {**records[0], "jibun": "8-2", "names": ["가상파크(102동)", "가상파크"], "built": 2004}
+        other = {**sibling, "built": 2012}
         with tempfile.TemporaryDirectory() as folder:
             path = f"{folder}/AL_D010_11_20261009.zip"
             with zipfile.ZipFile(path, "w") as archive:
@@ -153,6 +155,10 @@ class Shapes(unittest.TestCase):
                 archive.writestr("AL_D010_11.prj", pyproj.CRS(5186).to_wkt("WKT1_ESRI"))
             self.assertEqual(shapes.files(folder), [path])
             sites = shapes.site_centres([path], [*records, moved])
+            # Same name and main lot number: only the one built in the year of the shape gets its point.
+            siblings = shapes.site_centres([path], [sibling, {**other, "jibun": "8-3"}])
+        self.assertIsNotNone(siblings.find(sibling))
+        self.assertIsNone(siblings.find({**other, "jibun": "8-3"}))
         sites.apply(records)
         self.assertEqual([home[0] for home in shapes.homes_of(sites, records[0])], ["101동"])
         moved.update(lat=records[0]["lat"], lng=records[0]["lng"])
@@ -166,6 +172,13 @@ class Shapes(unittest.TestCase):
 
 
 class Points(unittest.TestCase):
+    def test_the_same_road_address(self):
+        base = {"dong": "가상동", "road": "가상로 1", "lat": None, "lng": None}
+        records = [{**base, "region": "11140", "lat": 37.5, "lng": 127.0, "point": "official"},
+                   {**base, "region": "11200"}, {**base, "region": "28110"}, {**base, "region": "11200", "road": None}]
+        self.assertEqual(places.apply_same_address(records), 1)
+        self.assertEqual([bool(r["lat"]) for r in records], [True, True, False, False])
+
     def test_a_wrong_point_is_replaced(self):
         spots = places.Places()
         spots.add(("11590", "가상동", "1"), 37.5, 127.0)

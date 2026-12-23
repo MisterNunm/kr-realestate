@@ -147,6 +147,7 @@ def collect(path, limit, minutes):
     # with the shape in 59 of 64 such cases, so a shop far from the list wins.
     print("located by shops:", shops.apply(
         rest, USED, "shop", lambda old, new: places.metres(old, new) > 500))
+    print("located by the same road address:", places.apply_same_address(records))
 
     zones = schools.Zones(file(sources.ZONE_FILE), sources.portal_standard(sources.LINK_TABLE))
     check_schools(records, shops, zones)

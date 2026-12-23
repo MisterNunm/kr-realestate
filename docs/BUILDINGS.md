@@ -24,6 +24,8 @@ K-apt's own Excel file is not used, because the site refuses automated downloads
 
 The page is used to decide on buying a home, so a missing value stays empty. The building shapes come first, because the Seoul list has wrong points for some 단지 (잠실엘스 is 641 m off, 도림청구 19 km). A shop point more than 500 m from a point of the list replaces it. A coordinate is either from an official source (`point: "official"`) or the registered point of a shop at the 단지's own address (`point: "shop"`).
 
+Some small 단지 stand on several lots, and the building file has only one of them. Such a 단지 gets the middle of the buildings with its name, if they share its main lot number, were approved within a year of its 건축년도 and are within 100 m of each other. A 단지 with the same road address as another one in its 동 gets that one's point.
+
 The [GIS건물통합정보](https://www.data.go.kr/data/15083092/fileData.do) of 국토교통부 has the official shape of every building with its lot number (공공누리 type 1: name the source). V-World gives it out after a free personal login:
 
 1. Log in at [V-World](https://www.vworld.kr/dtmk/dtmk_ntads_s002.do?svcCde=NA&dsId=18) and download the SHP zip of 서울, 경기 and 인천. Keep the file names (`AL_..D010_...zip`).
