@@ -86,8 +86,9 @@
           <p class="sub" hidden>은행 대출의 LTV는 높아지지 않습니다. 디딤돌에서 소득 기준이 8,500만, 최고 한도가 3.2억, 집값 한도가 6억으로 올라가고, 한 사람 소득이 6,000만 이하면 혼자 신청할 수 있습니다.</p></div>
       </fieldset>
       <label class="check wide"><input type="checkbox" name="birth">최근 2년 안에 출산</label>
-      <label>가진 현금 (억원)<input name="cash" type="number" inputmode="decimal" min="0" step="any" placeholder="예: 5"></label>
-      <label>이사비, 수리비 등 (억원)<input name="costs" type="number" inputmode="decimal" min="0" step="any" placeholder="0"></label>
+      <label>가진 현금 (만원)<input name="cash" type="number" inputmode="numeric" min="0" step="any" placeholder="예: 50000"></label>
+      <label>이사비 (만원)<input name="costs" type="number" inputmode="numeric" min="0" step="any" placeholder="예: 300"></label>
+      <label>수리비 (만원)<input name="repair" type="number" inputmode="numeric" min="0" step="any" placeholder="예: 700"></label>
       <label>연소득, 세전 부부 합산 (만원)<input name="income" type="number" inputmode="numeric" min="0" step="any" placeholder="예: 8000"></label>
       <label>그중 신청하는 사람 (만원)<input name="single" type="number" inputmode="numeric" min="0" step="any" placeholder="디딤돌 확인용"></label>
       <label>다른 대출의 1년 원리금 (만원)<input name="debts" type="number" inputmode="numeric" min="0" step="any" placeholder="0"></label>

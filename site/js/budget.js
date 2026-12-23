@@ -11,7 +11,7 @@ import { TARGET_DEFAULTS, targets } from './targets.js';
 const PAGE = 50;
 const SAVED = 'kr-budget';
 const MONEY = {
-  buyer: 'none', first: '', modest: '', home: 'family', kids: '0', newlywed: '', birth: '', cash: '', costs: '', assets: '', income: '', single: '', debts: '', interest: '',
+  buyer: 'none', first: '', modest: '', home: 'family', kids: '0', newlywed: '', birth: '', cash: '', costs: '', repair: '', assets: '', income: '', single: '', debts: '', interest: '',
   type: 'variable', rate: '', years: '30', price: '',
 };
 const SIZE = 84; // ㎡, while no 단지 is chosen. The taxes only change above 85㎡.
@@ -39,7 +39,7 @@ export function readMoney(m) {
   const some = (x, times = 1) => (x === '' ? null : n(x) * times);
   return {
     buyer: m.buyer === 'none' ? (m.first ? 'first' : m.modest ? 'modest' : 'none') : m.buyer, home: m.home, kids: +m.kids, newlywed: !!m.newlywed, birth: !!m.birth, type: m.type, years: +m.years,
-    cash: n(m.cash) * 10000, moving: n(m.costs) * 10000, assets: some(m.assets, 10000), income: n(m.income), single: some(m.single),
+    cash: n(m.cash), moving: n(m.costs) + n(m.repair), mover: n(m.costs), repair: n(m.repair), assets: some(m.assets, 10000), income: n(m.income), single: some(m.single),
     // Without the interest of the other loans, their whole payment counts, which can only lower the result.
     debts: n(m.debts), interest: some(m.interest) ?? n(m.debts), rate: m.rate === '' ? averageRate(m.type) : n(m.rate),
   };
@@ -68,7 +68,9 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
   let data, areas, rail = null, hits = [], groups = new Map(), unknown = 0;
 
   try {
-    const { target: t = null, ...saved } = JSON.parse(localStorage.getItem(SAVED) ?? '{}');
+    const { target: t = null, unit, ...saved } = JSON.parse(localStorage.getItem(SAVED) ?? '{}');
+    // Cash and costs were typed in 억원 before; amounts saved without the unit mark are converted to 만원.
+    if (unit !== 'man') for (const k of ['cash', 'costs']) if (saved[k] !== '' && saved[k] != null) saved[k] = String(Math.round(+saved[k] * 10000) || '');
     Object.assign(m, saved);
     target = t;
   } catch { /* a blocked storage only means nothing is remembered */ }
@@ -169,8 +171,8 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
     const c = b.costs;
     return [
       h('h3', {}, !asked ? `최고 집값 ${won(b.price)}` : b.ok ? `목표 집값 ${money(b.price)}, 살 수 있습니다` : `목표 집값까지 ${won(Math.ceil(b.short))} 모자랍니다`),
-      !asked && h('p', { class: 'how' }, `현금 ${won(p.cash)}${p.moving > 0 ? ` 중 이사비 등 ${won(p.moving)}을 빼고 ${won(Math.max(0, p.cash - p.moving))}이 남습니다` : ''}. 여기에 대출 ${won(used)}을 더한 돈으로 집값 ${won(b.price)}과 취득세, 중개보수 ${won(b.costs.total)}을 냅니다.`),
-      !asked && p.moving > 0 && p.moving >= p.cash * 0.25 && h('p', { class: 'warn' }, `이사비 등이 현금의 ${Math.round((p.moving / p.cash) * 100)}%를 차지합니다. 이 칸은 억원 단위라 1을 넣으면 1억원입니다. 비용이 없다면 비워 두세요.`),
+      !asked && h('p', { class: 'how' }, `현금 ${won(p.cash)}${p.moving > 0 ? ` 중 이사비와 수리비 ${won(p.moving)}을 빼고 ${won(Math.max(0, p.cash - p.moving))}이 남습니다` : ''}. 여기에 대출 ${won(used)}을 더한 돈으로 집값 ${won(b.price)}과 취득세, 중개보수 ${won(b.costs.total)}을 냅니다.`),
+      !asked && p.moving > 0 && p.moving >= p.cash * 0.25 && h('p', { class: 'warn' }, `이사비와 수리비가 현금의 ${Math.round((p.moving / p.cash) * 100)}%를 차지합니다. 이 칸은 만원 단위입니다. 비용이 없다면 비워 두세요.`),
       asked && !b.ok && h('p', {}, `은행 대출로 살 수 있는 최고 집값은 ${won(best)}입니다. 이 집을 사려면 현금이 ${won(Math.ceil(p.cash + b.short))} 있어야 합니다.`),
       b.total > 0 && h('div', { class: 'funds', role: 'img', 'aria-label': `현금 ${won(cash)}, 대출 ${won(used)}, 부족 ${won(b.short)}` }, part('cash', cash), part('loan', used), part('short', b.short)),
       h('ul', { class: 'b-legend' }, h('li', {}, h('i', { class: 'cash' }), `현금 ${won(cash)}`), h('li', {}, h('i', { class: 'loan' }), `대출 ${won(used)}`), b.short > 0 && h('li', {}, h('i', { class: 'short' }), `부족 ${won(Math.ceil(b.short))}`)),
@@ -178,7 +180,8 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
         line('집값', won(b.price)),
         line(['취득세', h('span', { class: 'sub' }, `${+c.rate.toFixed(2)}%${c.relief ? `, 감면 ${won(c.relief)} 뺌` : ''}. 지방교육세${c.rural ? '와 농어촌특별세' : ''} 포함`)], won(c.tax + c.education + c.rural)),
         line(['중개보수', h('span', { class: 'sub' }, `최고 ${c.percent}%, 부가세 포함`)], won(c.fee)),
-        p.moving > 0 && line('이사비 등', won(p.moving)),
+        p.mover > 0 && line('이사비', won(p.mover)),
+        p.repair > 0 && line('수리비', won(p.repair)),
         line('모두 더하면', won(b.total), 'sum'),
         line(['매달 상환', h('span', { class: 'sub' }, `대출 ${won(used)}, 연 ${p.rate.toFixed(2)}%, ${p.years}년`)], pay(used, p.rate, p.years)),
         line('총이자', won(monthly(used, p.rate, p.years) * p.years * 12 - used)))),
@@ -288,7 +291,7 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
   }
 
   function save() {
-    try { localStorage.setItem(SAVED, JSON.stringify({ ...m, target })); } catch { /* as above */ }
+    try { localStorage.setItem(SAVED, JSON.stringify({ ...m, target, unit: 'man' })); } catch { /* as above */ }
   }
 
   // ---- 지도
