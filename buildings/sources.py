@@ -14,6 +14,7 @@ PORTAL = "https://www.data.go.kr"
 ID_FILE = "15106861"  # 한국부동산원_공동주택 단지 식별정보_기본정보
 ZONE_FILE = "15159265"  # 한국교육시설안전원_초등학교통학구역
 LINK_TABLE = "15021158"  # 전국학교학구도연계정보표준데이터
+SHOPS = "15083033"  # 소상공인시장진흥공단_상가(상권)정보
 SEOUL_LIST = "OA-15818"  # 서울시 공동주택 아파트 정보
 
 _opener = urllib.request.build_opener(
@@ -59,18 +60,22 @@ def rows(raw):
             for row in csv.DictReader(io.StringIO(decode(raw), newline=""))]
 
 
-def portal_file(dataset):
-    """Return (name, bytes) of the newest file of a data.go.kr dataset."""
+def portal_info(dataset):
+    """Return (name, attachment id, number) of the newest file of a data.go.kr dataset."""
     page = fetch(f"{PORTAL}/data/{dataset}/fileData.do").decode("utf-8")
     detail = re.search(rf"fn_fileDataDown\('{dataset}', *'([^']+)'", page)
     if not detail:
         raise RuntimeError(f"no download button on data.go.kr page {dataset}")
     info = json.loads(fetch(f"{PORTAL}/tcs/dss/selectFileDataDownload.do", {
         "publicDataPk": dataset, "publicDataDetailPk": detail[1]}))
-    raw = fetch(f"{PORTAL}/cmm/cmm/fileDownload.do", {
-        "atchFileId": info["atchFileId"], "fileDetailSn": info["fileDetailSn"],
-        "insertDataPrcus": "N"})
-    return info["dataSetFileDetailInfo"]["dataNm"], raw
+    return info["dataSetFileDetailInfo"]["dataNm"], info["atchFileId"], info["fileDetailSn"]
+
+
+def portal_file(dataset, info=None):
+    """Return (name, bytes) of the newest file of a data.go.kr dataset."""
+    name, attachment, number = info or portal_info(dataset)
+    return name, fetch(f"{PORTAL}/cmm/cmm/fileDownload.do", {
+        "atchFileId": attachment, "fileDetailSn": number, "insertDataPrcus": "N"})
 
 
 def portal_standard(dataset):

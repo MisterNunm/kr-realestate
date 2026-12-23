@@ -14,6 +14,7 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
+from . import supply
 from .match import number, spaces
 
 BASE = "https://apis.data.go.kr/1613000"
@@ -96,13 +97,13 @@ def write_cache(path, cache):
     os.replace(path + ".tmp", path)
 
 
-def fill(path, keys, get, limit, deadline, workers=8):
+def fill(path, keys, get, limit, deadline, workers=8, old=None):
     """Fetch what the cache lacks, until the limit or the deadline (time.monotonic).
 
     A failed lookup is left for the next run. Ten failures in one batch stop the
     run, because then the daily limit is reached or the service is down.
     """
-    cache = read_cache(path)
+    cache = read_cache(path) or read_cache(old or path)
     keys = list(dict.fromkeys(keys))
     todo = [k for k in keys if k not in cache][:limit]
     with ThreadPoolExecutor(workers) as pool:
@@ -119,7 +120,7 @@ def fill(path, keys, get, limit, deadline, workers=8):
                     problems.append(str(error))
             write_cache(path, cache)
             print(f"{path}: {start + len(jobs)} of {len(todo)} tried, {len(problems)} failed", *problems[:1])
-            if len(problems) >= 10:
+            if len(problems) >= 10 or any("error 22" in p for p in problems):  # 22: daily limit
                 break
     print(f"{path}: {len(cache)} cached, {sum(k not in cache for k in keys)} still missing")
     return cache
@@ -128,6 +129,13 @@ def fill(path, keys, get, limit, deadline, workers=8):
 def kapt_detail(client, code):
     item = client.body("AptBasisInfoServiceV6/getAphusDtlInfoV6", {"kaptCode": code}).get("item") or {}
     return item[0] if isinstance(item, list) else item
+
+
+def kapt_base(client, code):
+    """Address, 세대수 and 사용승인일 of one 단지."""
+    item = client.body("AptBasisInfoServiceV6/getAphusBassInfoV6", {"kaptCode": code}).get("item") or {}
+    item = item[0] if isinstance(item, list) else item
+    return {k: item.get(k) for k in ("kaptName", "kaptAddr", "doroJuso", "bjdCode", "kaptdaCnt", "kaptUsedate")}
 
 
 def apply_kapt(records, cache):
@@ -142,6 +150,21 @@ def apply_kapt(records, cache):
         if total:
             record["parking"] = {"total": total, "above": above, "below": below,
                                  "units": units, "source": "K-apt"}
+
+
+def kapt_list(client, region):
+    """All K-apt 단지 of one 시군구."""
+    out, page = [], 1
+    while True:
+        body = client.body("AptListService4/getSigunguAptList4",
+                           {"sigunguCode": region, "numOfRows": 1000, "pageNo": page})
+        found = body.get("items") or []
+        if isinstance(found, dict):
+            found = found.get("item") or []
+        out += found
+        if not found or len(out) >= int(body.get("totalCount") or 0):
+            return [{k: str(i.get(k) or "") for k in ("kaptCode", "kaptName", "bjdCode", "as3", "as4")} for i in out]
+        page += 1
 
 
 def lot_params(record):
@@ -162,6 +185,29 @@ def register(client, lot):
         found = client.items(f"BldRgstHubService/{operation}", params)
         out.append([{k: item[k] for k in keep if item.get(k) not in (None, "", " ")} for item in found])
     return out
+
+
+def supply_table(client, lot):
+    """{전용: 공급} of one lot, from a few pages spread over its units."""
+    params = dict(zip(("sigunguCd", "bjdongCd", "platGbCd", "bun", "ji"), lot.split()))
+    path = "BldRgstHubService/getBrExposPubuseAreaInfo"
+
+    def page(number):
+        body = client.body(path, {**params, "numOfRows": 100, "pageNo": number})
+        items = (body.get("items") or {}).get("item") or []
+        return (number, items if isinstance(items, list) else [items]), int(body.get("totalCount") or 0)
+
+    first, total = page(1)
+    found = [first] + [page(n)[0] for n in supply.pages(total) if n > 1]
+    return supply.summarise(found, total)
+
+
+def shared_uses(client, lot):
+    """The names of shared rooms on one lot, to check the rules in supply.py."""
+    params = dict(zip(("sigunguCd", "bjdongCd", "platGbCd", "bun", "ji"), lot.split()))
+    body = client.body("BldRgstHubService/getBrExposPubuseAreaInfo", {**params, "numOfRows": 40, "pageNo": 1})
+    return [[i.get("hoNm"), i.get("exposPubuseGbCdNm"), i.get("etcPurps"), i.get("area")]
+            for i in (body.get("items") or {}).get("item") or []]
 
 
 def register_spaces(recap, title):
@@ -187,22 +233,27 @@ def apply_register(records, cache):
 
 
 def smoke(client):
-    """Print field names once, to confirm what the documentation leaves out."""
-    ok = True
+    """Print sample answers. False only if nothing answers, for example with a wrong key.
+
+    One failed sample is no reason to stop: fill() copes with failed lookups itself.
+    """
+    ok = False
     checks = {
         "K-apt detail": lambda: kapt_detail(client, "A13876112"),
         "총괄표제부": lambda: client.items("BldRgstHubService/getBrRecapTitleInfo", {
             "sigunguCd": "11680", "bjdongCd": "10300", "platGbCd": "0", "bun": "0012", "ji": "0000"})[:1],
         "표제부": lambda: client.items("BldRgstHubService/getBrTitleInfo", {
             "sigunguCd": "11680", "bjdongCd": "10100", "platGbCd": "0", "bun": "0604", "ji": "0000"})[:1],
-        "전유공용면적": lambda: client.body("BldRgstHubService/getBrExposPubuseAreaInfo", {
-            "sigunguCd": "11680", "bjdongCd": "10100", "platGbCd": "0", "bun": "0604", "ji": "0000",
-            "numOfRows": 8, "pageNo": 1}),
+        "공급면적 은마 (대치동 316)": lambda: supply_table(client, "11680 10600 0 0316 0000"),
+        "공급면적 잠실엘스 (잠실동 19)": lambda: supply_table(client, "11710 10100 0 0019 0000"),
+        "공용 잠실엘스": lambda: shared_uses(client, "11710 10100 0 0019 0000"),
+        "K-apt base": lambda: kapt_base(client, "A13876112"),
+        "K-apt list 수원시 영통구": lambda: kapt_list(client, "41117")[:2],
     }
     for name, check in checks.items():
         try:
             print(f"{name}:", json.dumps(check(), ensure_ascii=False))
+            ok = True
         except ApiError as error:
-            ok = False
             print(f"{name}: {error}")
     return ok
