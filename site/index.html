@@ -24,6 +24,7 @@
 <nav class="tabs" id="tabs" aria-label="보기" hidden>
   <button type="button" data-tab="search">단지 찾기</button>
   <button type="button" data-tab="targets">가격별 검색</button>
+  <button type="button" data-tab="budget">예산 검토</button>
 </nav>
 
 <div id="tab-targets" hidden>
@@ -65,6 +66,65 @@
     </div>
     <div class="tablewrap"><table id="t-rows" class="rows"></table></div>
     <button type="button" id="t-more" class="more" hidden>더 보기</button>
+  </section>
+</div>
+
+<div id="tab-budget" hidden>
+  <div class="b-top">
+    <form id="b-money" class="b-money" autocomplete="off">
+      <h2>내 조건</h2>
+      <label class="wide">주택 보유<select name="buyer"></select></label>
+      <p id="b-note" class="wide sub" hidden></p>
+      <label>가진 현금 (억원)<input name="cash" type="number" inputmode="decimal" min="0" step="any" placeholder="예: 5"></label>
+      <label>세금, 이사비 등 뺄 돈 (억원)<input name="costs" type="number" inputmode="decimal" min="0" step="any" placeholder="0"></label>
+      <label>연소득, 세전 (만원)<input name="income" type="number" inputmode="numeric" min="0" step="any" placeholder="예: 8000"></label>
+      <label>다른 대출의 1년 원리금 (만원)<input name="debts" type="number" inputmode="numeric" min="0" step="any" placeholder="0"></label>
+      <label class="wide">금리 유형<select name="type"></select></label>
+      <label>금리 (연 %)<input name="rate" type="number" inputmode="decimal" min="0" max="30" step="any"></label>
+      <label>대출 기간<select name="years"><option value="30">30년</option><option value="25">25년</option><option value="20">20년</option><option value="15">15년</option><option value="10">10년</option></select></label>
+      <p id="b-rate" class="wide sub"></p>
+      <label class="wide">확인할 집값 (억원, 선택)<input name="price" type="number" inputmode="decimal" min="0" step="any" placeholder="비워 두면 최고 집값을 찾습니다"></label>
+      <p class="wide sub">입력한 값은 이 브라우저에만 저장되고 어디에도 보내지 않습니다. <button type="reset" class="link">지우기</button></p>
+    </form>
+    <section class="b-out" aria-labelledby="b-head">
+      <h2 id="b-head">살 수 있는 집값</h2>
+      <p id="b-empty" class="empty">가진 현금과 연소득을 넣으면 LTV, 집값별 한도, DSR을 따져 살 수 있는 최고 집값을 계산합니다.</p>
+      <div id="b-result" hidden aria-live="polite">
+        <table id="b-table" class="limits"></table>
+      </div>
+      <p class="sub">참고용 계산입니다. 실제 한도와 금리는 은행 심사로 정해집니다. 은행의 아파트 구입 대출, 원리금균등 상환 기준이며 디딤돌, 보금자리론 같은 정책대출과 방공제는 넣지 않았습니다. 은행은 실거래가가 아닌 시세로 LTV를 따집니다.</p>
+      <details class="sub"><summary>규정 출처 (2026-12-23 확인)</summary>
+        <ul id="b-sources"></ul>
+        <p>규제지역은 투기과열지구와 조정대상지역으로, 지금은 범위가 같습니다. 서울 전체와 수원 장안·팔달·영통, 성남 수정·중원·분당, 안양 동안, 용인 수지·기흥, 화성 동탄, 과천, 광명, 의왕, 하남, 구리입니다. 스트레스 금리는 DSR을 계산할 때만 더하며 실제 내는 이자가 아닙니다.</p>
+      </details>
+    </section>
+  </div>
+  <form id="b-filters" class="filters" autocomplete="off">
+    <div class="acts">
+      <button type="button" id="b-extra" class="mobile-only open-extra" aria-expanded="false" aria-controls="b-filters">조건 더 보기</button>
+      <button type="reset">초기화</button>
+    </div>
+  </form>
+  <p id="b-status" class="t-status" role="status"></p>
+  <section id="b-places" hidden aria-label="지역별 단지 수">
+    <div id="b-view" class="b-view" role="group" aria-label="지도 범위"></div>
+    <div class="b-places">
+      <div id="b-mapbox" class="b-mapbox">
+        <div id="b-map"></div>
+        <div id="b-tip" class="tip" hidden></div>
+        <ul id="b-legend" class="b-legend" aria-label="단지 수"></ul>
+      </div>
+      <ol id="b-rank" class="b-rank" aria-label="지역, 단지가 많은 순"></ol>
+    </div>
+    <p class="pending">지역을 누르면 단지 목록이 나옵니다. 아파트만, 최근 12개월 매매의 면적별 중앙값으로 셉니다. 경계는 단순하게 그린 것이며, 한 행정동이 두 지역으로 나뉘는 곳의 선은 단지 위치로 나눈 근사입니다. 백령도 등 먼 섬은 그리지 않았습니다.</p>
+  </section>
+  <section id="b-list" hidden aria-labelledby="b-title">
+    <div class="bar">
+      <div><h2 id="b-title"></h2><p id="b-kind" class="sub"></p></div>
+      <label class="inline">정렬 <select id="b-order"></select></label>
+    </div>
+    <div class="tablewrap"><table id="b-rows" class="rows"></table></div>
+    <button type="button" id="b-more" class="more" hidden>더 보기</button>
   </section>
 </div>
 
@@ -142,7 +202,7 @@
 <footer>
   <p>출처: 국토교통부 실거래가 공개자료 (공공데이터포털). 계약일 기준이며, 해제된 거래는 통계에서 제외합니다.</p>
   <p>면적은 전용면적입니다. 분양 평형(공급면적)과 다릅니다. 자료가 없는 항목은 "정보 없음"으로 표시합니다.</p>
-  <p>단지 위치: 국토교통부 GIS건물통합정보, 서울시 공동주택 아파트 정보, 소상공인시장진흥공단 상가(상권)정보. 세대수: 한국부동산원 단지 식별정보. 학교: 초등학교통학구역. 역과 정류장: 서울시 역사마스터 정보, 국토교통부 전국 버스정류장 위치정보.</p>
+  <p>단지 위치: 국토교통부 GIS건물통합정보, 서울시 공동주택 아파트 정보, 소상공인시장진흥공단 상가(상권)정보. 세대수: 한국부동산원 단지 식별정보. 학교: 초등학교통학구역. 역과 정류장: 서울시 역사마스터 정보, 국토교통부 전국 버스정류장 위치정보. 지역 경계: 통계청 SGIS 행정동 경계(공공누리 제1유형)를 <a href="https://github.com/vuski/admdongkor">vuski/admdongkor</a>가 가공한 자료(CC BY 4.0)를 합치고 단순화했습니다.</p>
 </footer>
 </body>
 </html>

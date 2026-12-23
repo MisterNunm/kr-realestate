@@ -1,10 +1,11 @@
 import { $, foldFilters, h } from './dom.js';
-import { loadComplexes, loadIndex, loadRail, loadSummary, MissingFile } from './data.js';
+import { loadAreas, loadComplexes, loadIndex, loadRail, loadSummary, MissingFile } from './data.js';
 import { AREAS, DEFAULTS, findStation, fromHash, hasTransit, KEY_STATIONS, search, toHash, tripTime } from './filter.js';
 import { areaShort, count, households, money, nameOf, perUnit, supplyName, TYPE_NAMES } from './format.js';
 import { createMap } from './map.js';
 import { openDetail, setupDetail } from './detail.js';
 import { createTargets } from './targets.js';
+import { createBudget, SHARED } from './budget.js';
 import { regionsFor } from './groups.js';
 
 const PAGE = 60;
@@ -15,7 +16,7 @@ const sort = $('sort');
 const loaded = Object.fromEntries(Object.keys(TYPE_NAMES).map((t) => [t, new Map()]));
 const labelExtra = foldFilters(form, $('extra'), () => ['q', 'built', 'dest', 'mins'].filter((k) => state[k] !== DEFAULTS[k]).length);
 const complexes = () => loaded[state.type];
-let meta, regions, state, open, hits = [], limit = PAGE, map, summary = [], rail = null, run = 0, focused = '', shownSido = null, view = 'search', targets;
+let meta, regions, state, open, hits = [], limit = PAGE, map, summary = [], rail = null, run = 0, focused = '', shownSido = null, view = 'search', targets, budget;
 
 const covered = () => regions.filter((r) => meta.coverage[state.type]?.[r.code]);
 const inScope = () => covered().filter((r) => (!state.sido || r.sido === state.sido) && (!state.region || r.code === state.region));
@@ -190,8 +191,8 @@ function draw() {
 }
 
 function saveHash() {
-  const t = new URLSearchParams({ view, ...targets.params(), ...(open && { id: open }) });
-  history.replaceState(null, '', `#${view === 'targets' ? t : toHash(state, open)}`);
+  const tab = { targets, budget }[view];
+  history.replaceState(null, '', `#${tab ? new URLSearchParams({ view, ...tab.params(), ...(open && { id: open }) }) : toHash(state, open)}`);
 }
 
 async function ensure(code, type) {
@@ -200,8 +201,8 @@ async function ensure(code, type) {
   return map.get(code);
 }
 
-/** The 가격별 검색 tab has its own 주택 유형 and 매매 or 전세. */
-const mode = () => (view === 'targets' ? { type: targets.type(), deal: targets.deal() } : { type: state.type, deal: state.deal });
+/** The other tabs have their own 주택 유형 and deal. 예산 검토 is about buying an 아파트. */
+const mode = () => ({ targets: () => ({ type: targets.type(), deal: targets.deal() }), budget: () => ({ type: 'apt', deal: 'trade' }) }[view]?.() ?? { type: state.type, deal: state.deal });
 
 async function show(key, areaIndex) {
   const { type, deal } = mode();
@@ -279,12 +280,35 @@ async function loadSido(sido, type) {
   return { rows: rows.filter((x) => codes.has(x.region)), regions: list, complexes: loaded[type] };
 }
 
+/** Every 아파트 of 수도권, for the 예산 검토 tab. */
+async function loadAll() {
+  const list = regions.filter((r) => meta.coverage.apt?.[r.code]);
+  const [rows] = await Promise.all([
+    loadSummary('apt', list.map((r) => r.code)),
+    pool(list, 8, (r) => ensure(r.code, 'apt')),
+  ]);
+  return { rows, regions: list, complexes: loaded.apt };
+}
+
+/** 가격별 검색 and 예산 검토 have the same filters, so a choice in one goes along to the other. */
+function carryFilters(next) {
+  if (view === 'targets' && next === 'budget') budget.restore(new URLSearchParams(targets.params()));
+  if (view === 'budget' && next === 'targets') {
+    const kept = Object.entries(targets.params()).filter(([k]) => !SHARED.includes(k));
+    const chosen = Object.entries(budget.params()).filter(([k]) => SHARED.includes(k));
+    targets.restore(new URLSearchParams([...kept, ...chosen]));
+  }
+}
+
 function showTab(next) {
+  carryFilters(next);
   view = next;
   $('tab-search').hidden = view !== 'search';
   $('tab-targets').hidden = view !== 'targets';
   for (const b of $('tabs').children) b.toggleAttribute('aria-current', b.dataset.tab === view);
-  return view === 'targets' ? targets.refresh() : refresh();
+  $('tab-budget').hidden = view !== 'budget';
+  if (view === 'budget') showCoverage(regions.filter((r) => meta.coverage.apt?.[r.code]), 'apt');
+  return { targets, budget }[view]?.refresh() ?? refresh();
 }
 $('tabs').addEventListener('click', (e) => { if (e.target.dataset.tab && e.target.dataset.tab !== view) showTab(e.target.dataset.tab); });
 
@@ -302,9 +326,11 @@ async function start() {
   options(field.area, Object.entries(AREAS).map(([k, v]) => [k, v[2]]), '전체', state.area);
   form.hidden = $('tabs').hidden = false;
   targets = createTargets({ load: loadSido, getRail: async () => { await readyRail(); return rail; }, onOpen: show, onChange: saveHash });
+  budget = createBudget({ load: loadAll, getAreas: loadAreas, getRail: async () => { await readyRail(); return rail; }, onOpen: show, onChange: saveHash });
   const p = new URLSearchParams(location.hash.slice(1));
-  if (p.get('view') === 'targets') targets.restore(p);
-  await showTab(p.get('view') === 'targets' ? 'targets' : 'search');
+  const tab = { targets, budget }[p.get('view')];
+  tab?.restore(p);
+  await showTab(tab ? p.get('view') : 'search');
   if (parsed.open) showLinked(parsed.open).catch(() => fail('단지 자료를 불러오지 못했습니다. ', true));
 }
 start();

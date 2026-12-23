@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { area, floorName, isoDate, money, nameOf, parking, supplyName, distance, households, schoolName, schoolSplit } from '../site/js/format.js';
 import { commuteTo, DEFAULTS, findStation, fromHash, search, toHash, tripTime, nearestStation } from '../site/js/filter.js';
 import { median, monthly, niceTicks, tickDigits } from '../site/js/chart.js';
 import { exactOnly, pickDeals } from '../site/js/data.js';
-import { bandOf, groupOf, groupsOf, regionsFor, SEOUL_GROUPS } from '../site/js/groups.js';
+import { bandOf, groupOf, groupsOf, NAMED_AREAS, regionsFor, SEOUL_GROUPS } from '../site/js/groups.js';
 import { TARGET_DEFAULTS, targets } from '../site/js/targets.js';
+import { readMoney, stepOf, withinReach } from '../site/js/budget.js';
+import { check, dsrLimit, isRegulated, maxPrice, monthly as payment, RULES, stressRate } from '../site/js/loan.js';
 
 const c = (o) => ({ name: '테스트', dong: '시험동', built: 2010, areas: [59.9, 84.9], parking: null, commute: null, ...o });
 const row = (b, a, o) => ({ region: '1', b, a, trade_last: 100000, trade_last_date: '2026-01-01', ...o });
@@ -209,4 +212,61 @@ test('a 단지 split between schools says so, with its 동', () => {
   assert.deepEqual(schoolSplit(school), ['가초: 101동, 102동 (건물 2개)', '나초: (건물 1개)']);
   assert.equal(schoolName({ names: ['가초', '나초'] }), '가초, 나초 (공동통학구역)');
   assert.equal(schoolName(null), null);
+});
+
+// Made-up amounts, 만원.
+const buyer = (o) => ({ buyer: 'none', cash: 50000, income: 10000, debts: 0, rate: 5, years: 30, type: 'variable', ...o });
+
+test('예산 검토: monthly payment and DSR', () => {
+  // 1억 at 6% over 30 years is 59.955만 a month.
+  assert.equal(payment(10000, 6, 30).toFixed(3), '59.955');
+  assert.equal(payment(12000, 0, 10), 100);
+  const p = buyer();
+  // At the limit, a year of payments at the stressed rate is 40% of the income.
+  assert.ok(Math.abs(payment(dsrLimit(p), 8, 30) * 12 - 4000) < 1e-6);
+  assert.equal(dsrLimit(buyer({ debts: 4000 })), 0);
+});
+
+test('예산 검토: stress rate by loan type and term', () => {
+  assert.deepEqual(['variable', 'mixed5', 'mixed10', 'reset5', 'reset10', 'fixed'].map((t) => stressRate(t, 30)), [3, 2.4, 1.8, 1.2, 0.9, 0]);
+  assert.equal(stressRate('mixed5', 15), 1.8);
+  assert.equal(stressRate('reset10', 10), 0);
+});
+
+test('예산 검토: LTV by buyer and place, and the cap by price', () => {
+  const at = (who, regulated, price) => check(buyer({ buyer: who, income: 100000 }), regulated, price);
+  assert.deepEqual(['none', 'first', 'modest', 'moving', 'owner'].map((w) => [at(w, true, 50000).ltv, at(w, false, 50000).ltv]), [[40, 70], [70, 70], [40, 70], [40, 70], [0, 0]]);
+  assert.deepEqual([150000, 150001, 250000, 250001].map((x) => at('none', true, x).cap), [60000, 40000, 40000, 20000]);
+  const modest = buyer({ buyer: 'modest', income: 9000 });
+  assert.deepEqual([check(modest, true, 90000).ltv, check(modest, true, 90001).ltv], [60, 40]);
+});
+
+test('예산 검토: the highest price is the last one that cash and loan cover', () => {
+  for (const cash of [0, 5000, 30000, 95000, 111000]) for (const income of [0, 5000, 9000, 60000]) for (const who of Object.keys(RULES.buyers)) for (const regulated of [true, false]) {
+    const p = buyer({ cash, income, buyer: who });
+    const { price } = maxPrice(p, regulated);
+    assert.ok(check(p, regulated, price).ok, JSON.stringify([p, regulated, price]));
+    for (const more of [2, 500, 20000, 100000]) assert.ok(!check(p, regulated, price + more).ok, JSON.stringify([p, regulated, price + more]));
+  }
+  assert.deepEqual(maxPrice(buyer({ cash: 95000, income: 60000 }), true), { price: 150000, edge: true });
+});
+
+test('예산 검토: homes within reach depend on 규제지역, and nothing is hidden before a budget is given', () => {
+  assert.ok(isRegulated({ sido: '서울', name: '중구' }) && isRegulated({ sido: '경기', name: '용인시 기흥구' }));
+  assert.ok(!isRegulated({ sido: '경기', name: '용인시 처인구' }) && !isRegulated({ sido: '인천', name: '연수구' }));
+  const form = { buyer: 'none', cash: '3', costs: '0.5', income: '20000', debts: '', type: 'variable', rate: '', years: '30', price: '' };
+  assert.equal(readMoney({ ...form, cash: '' }), null);
+  assert.equal(readMoney(form).cash, 25000);
+  const regions = [{ code: '1', sido: '서울', name: '중구' }, { code: '2', sido: '인천', name: '연수구' }];
+  const rows = [['1', 41000], ['1', 42000], ['2', 83000], ['2', 84000], ['2', null]].map(([region, trade_med12]) => ({ region, trade_med12 }));
+  assert.deepEqual(withinReach(rows, regions, readMoney(form)).map((x) => x.trade_med12), [41000, 83000]);
+  assert.equal(withinReach(rows, regions, null), rows);
+  assert.deepEqual([0, 1, 29, 30, 500].map((n) => stepOf(n)?.[0]), [undefined, 1, 1, 30, 400]);
+});
+
+test('예산 검토: every named area and 서울 group has an outline', () => {
+  const { areas } = JSON.parse(readFileSync(new URL('../site/map/areas.json', import.meta.url)));
+  const names = areas.map((a) => a.name);
+  assert.equal(new Set(names).size, names.length);
+  for (const [name] of [...NAMED_AREAS, ...SEOUL_GROUPS]) assert.ok(names.includes(name), name);
 });

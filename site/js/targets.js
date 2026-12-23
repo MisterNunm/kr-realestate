@@ -18,7 +18,7 @@ const NOTE = '면적에 따라 한 단지가 여러 가격대에 들어갈 수 �
  * One entry per building and price range, holding its areas whose 12-month median price (매매, or 전세 with `f.deal` jeonse) is in that range.
  * A building with an unknown value never passes a filter on that value.
  */
-export function targets(rows, complexesByRegion, f, rail = null) {
+export function targets(rows, complexesByRegion, f, rail = null, rangeOf = bandOf) {
   const area = AREAS[f.area];
   const dest = rail && f.dest ? findStation(rail, f.dest) : -1;
   const deal = f.deal === 'jeonse' ? 'jeonse' : 'trade';
@@ -35,7 +35,7 @@ export function targets(rows, complexesByRegion, f, rail = null) {
     if (!checked.has(building)) checked.set(building, facts(c, f, rail, dest));
     const known = checked.get(building);
     if (!known) continue;
-    const band = bandOf(price);
+    const band = rangeOf(price);
     const key = `${building}/${band}`;
     let hit = found.get(key);
     if (!hit) found.set(key, (hit = { ...known, key: building, region: row.region, band, c, rows: [], n: 0, low: Infinity, date: '' }));
