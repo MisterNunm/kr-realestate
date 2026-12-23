@@ -2,6 +2,9 @@ name: Collect 실거래가
 on:
   schedule:
     - cron: "17 18 * * *" # 03:17 in Korea, every day
+  push: # start right away when this file changes, including the first merge
+    branches: [main]
+    paths: [".github/workflows/collect.yml"]
   workflow_dispatch:
     inputs:
       smoke_only:
@@ -36,22 +39,8 @@ jobs:
             gh release download raw-data --dir raw --pattern "*.jsonl.gz"
           fi
       - name: Collect missing and recent months
-        id: collect
         if: ${{ !inputs.smoke_only }}
         run: |
           # The 1st of the month (Korea) also re-reads the last 12 months for late cancellations.
           [ "$(TZ=Asia/Seoul date +%d)" = 01 ] && refresh=12 || refresh=3
           python3 -m collector collect --release --refresh "$refresh"
-      - name: Build the site data
-        if: ${{ !cancelled() && steps.collect.outcome != 'skipped' }}
-        run: python3 -m collector build
-      - name: Add coordinates, 주차 and 배정 초등학교
-        if: ${{ !cancelled() && hashFiles('site/data/meta.json') != '' && hashFiles('buildings/__main__.py') != '' }}
-        run: python3 -m buildings enrich
-      - name: Keep the site data for the page
-        if: ${{ !cancelled() && steps.collect.outcome != 'skipped' && hashFiles('site/data/meta.json') != '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: site-data
-          path: site/data
-          retention-days: 2

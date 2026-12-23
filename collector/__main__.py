@@ -41,9 +41,9 @@ def main():
     now = datetime.datetime.now(KST)
 
     if args.command == "build":
-        ok = build(Store(args.raw), args.out, now)
-        if not ok:
-            print("No 시군구 has both 매매 and 전월세 for the current month yet.")
+        ok = True  # nothing to publish yet is not an error, the page says so itself
+        if not build(Store(args.raw), args.out, now):
+            print("No 시군구 has both 매매 and 전월세 for any month yet.")
     else:
         key = os.environ.get("DATA_GO_KR_KEY", "")
         if not key.strip():
