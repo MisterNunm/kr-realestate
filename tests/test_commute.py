@@ -123,18 +123,22 @@ def test_driving_respects_direction_and_missing_speeds():
     assert network.near(500, 5000) == []
 
 
-def test_road_map_loading(monkeypatch):
+def test_road_map_loading():
     def record(id_, start, end, rank="107", lanes=1, name="길"):
         fields = {"LINK_ID": id_, "F_NODE": start, "T_NODE": end, "ROAD_RANK": rank, "LANES": lanes, "ROAD_NAME": name}
         return fields, lambda: [(0.4, 0), (99.6, 0)]
 
-    speeds = {"1001": {"peak": 20, "offpeak": 30}, "1002": {"peak": 40, "offpeak": 60}, "9": {"peak": 1, "offpeak": 1}}
+    speeds = {"1001": {"peak": 20, "offpeak": 30}, "1002": {"peak": 40, "offpeak": 60}, "9": {"peak": 1, "offpeak": 1},
+              "1689": {"peak": 50, "offpeak": 70}}
     links, filled, known = national_roads.load([
         record("1001", "a", "b", rank="101"), record("1002", "b", "a", lanes=3, name="-"),
         record("1003", "a", "z"), record("9001", "a", "b"),
-    ], speeds)
+        record("1731", "z", "c", name="서쪽길"),
+    ], speeds, {"1689": "서쪽길"})
+    assert filled["1731"] == speeds["1689"]  # renumbered district, found by road name
     assert [(l.id, l.name, l.main, l.open) for l in links] == [
-        ("1001", "길", True, False), ("1002", "", True, True), ("1003", "길", False, True)]
+        ("1001", "길", True, False), ("1002", "", True, True), ("1003", "길", False, True),
+        ("1731", "서쪽길", False, True)]
     assert links[0].points == [(0, 0), (100, 0)]
     assert filled["1001"]["peak"] == 20 and filled["1003"]["peak"] == 40  # the usual speed of rank 107
     assert known == {"1001", "1002"}

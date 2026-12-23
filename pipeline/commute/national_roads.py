@@ -33,6 +33,8 @@ WIDE_LANES = 3  # in one direction
 # Link ids start with a 3-digit area number: 서울, 인천 (its western districts were renumbered in
 # 2026) and 경기, checked against the map.
 AREAS = {str(n) for n in (*range(100, 125), *range(161, 175), *range(200, 246))}
+# The speed file still has the numbers from before that.
+RENUMBERED = {"161", "162", "168", "171", "172", "173", "174"}
 # 서울 is slowest from 17:00 to 19:00. The file averages all days of the week.
 PERIODS = {"peak": {"17", "18"}, "offpeak": {"10", "11", "12", "13", "14", "15"}}
 
@@ -66,16 +68,18 @@ def download_speeds(path):
 
 
 def read_speeds(path):
-    """{link: {"peak": km/h, "offpeak": km/h}}, without links that miss either."""
-    hours = defaultdict(lambda: defaultdict(list))
+    """({link: {"peak": km/h, "offpeak": km/h}} without links that miss either, {link: road name})"""
+    hours, names = defaultdict(lambda: defaultdict(list)), {}
     with gzip.open(path, "rt", encoding="utf-8", newline="") as file:
         rows = csv.reader(file)
         next(rows)
-        for _, link, _, hour, speed in rows:
+        for _, link, name, hour, speed in rows:
+            names[link] = name.strip()
             for period, wanted in PERIODS.items():
                 if hour in wanted and float(speed) > 0:
                     hours[link][period].append(float(speed))
-    return {link: {p: mean(v) for p, v in found.items()} for link, found in hours.items() if len(found) == len(PERIODS)}
+    speeds = {link: {p: mean(v) for p, v in found.items()} for link, found in hours.items() if len(found) == len(PERIODS)}
+    return speeds, names
 
 
 def road_records(path):
@@ -89,12 +93,27 @@ def road_records(path):
         yield record, lambda number=number: reader.shape(number).points
 
 
-def load(records, speeds):
+def road_of(id_, name):
+    """(district, road name), or None for a road without a name."""
+    district = "인천 서부" if id_[:3] in RENUMBERED else id_[:3]
+    return (district, name) if name and name != "-" else None
+
+
+def usual_speeds(speeds, group):
+    """Median speeds per group(link), leaving out links whose group is None."""
+    found = defaultdict(list)
+    for id_, speed in speeds.items():
+        found[group(id_)].append(speed)
+    return {key: {p: median(s[p] for s in values) for p in PERIODS} for key, values in found.items() if key is not None}
+
+
+def load(records, speeds, names):
     """(links, {link: speeds}, ids that have their own speed) for 수도권.
 
     About half of the links, mostly the short pieces inside junctions, have no published
-    speed, and without them no road connects to the next. They get the median speed of
-    their road rank in 수도권. So do all links in 부천 and 용인, which the speed file leaves out.
+    speed, and without them no road connects to the next. They get the median speed of the
+    same road in the same district, or else of their road rank in 수도권. The speed file
+    leaves out 부천 and 용인, so everything there goes by road rank.
     """
     links, ranks = [], {}
     for record, points in records:
@@ -109,12 +128,13 @@ def load(records, speeds):
             start=record["F_NODE"], end=record["T_NODE"], open=rank not in HIGHWAYS,
         ))
     known = {id_ for id_ in ranks if id_ in speeds}
-    by_rank = defaultdict(list)
-    for id_ in known:
-        by_rank[ranks[id_]].append(speeds[id_])
-    usual = {rank: {p: median(s[p] for s in found) for p in PERIODS} for rank, found in by_rank.items()}
+    by_road = usual_speeds(speeds, lambda id_: road_of(id_, names.get(id_)))
+    by_rank = usual_speeds({id_: speeds[id_] for id_ in known}, ranks.get)
     overall = {p: median(speeds[id_][p] for id_ in known) for p in PERIODS}
-    filled = {id_: speeds[id_] if id_ in known else usual.get(rank, overall) for id_, rank in ranks.items()}
+    filled = {
+        link.id: speeds.get(link.id) or by_road.get(road_of(link.id, link.name)) or by_rank.get(ranks[link.id], overall)
+        for link in links
+    }
     return links, filled, known
 
 

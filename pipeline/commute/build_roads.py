@@ -14,8 +14,8 @@ def main(folder, output):
     for name, download in (("speeds.csv.gz", national_roads.download_speeds), ("roads.zip", national_roads.download_roads)):
         if not (folder / name).exists():
             download(folder / name)
-    speeds = national_roads.read_speeds(folder / "speeds.csv.gz")
-    found, filled, known = national_roads.load(national_roads.road_records(folder / "roads.zip"), speeds)
+    speeds, names = national_roads.read_speeds(folder / "speeds.csv.gz")
+    found, filled, known = national_roads.load(national_roads.road_records(folder / "roads.zip"), speeds, names)
     links = national_roads.largest_connected(found)
     length = sum(link.metres for link in links) / 1000
     own = sum(link.metres for link in links if link.id in known) / 1000

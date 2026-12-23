@@ -31,7 +31,7 @@ The `Build commute data` workflow runs monthly and keeps `commute-rail.json.gz` 
 - Some timetables are old: 우이신설선 is from 2022-05 and 의정부경전철 from 2023-09.
 - Transfers without a published walking time use the median of the others, about 4 minutes. The build log lists them.
 - Two stations with different names are never joined by a walk.
-- Links without a published taxi speed, mostly short pieces inside junctions, use the median speed of their road rank in 수도권. The build log says how much of the network that is.
+- Links without a published taxi speed, mostly short pieces inside junctions, use the median speed of the same road in the same district, or else of their road rank in 수도권. The speed file has nothing for 부천 and 용인, so times there rest on road rank only. The build log says how much of the network that is.
 - Banned turns are not modelled.
 - The road file does not update by itself. To replace it, change the address and checksum in `pipeline/commute/national_roads.py`.
 - Buses are 서울 routes only so far, without bus-to-bus transfers. The KTDB timetable cannot be used without its consent.
