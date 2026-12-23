@@ -1,10 +1,11 @@
 """All stations, trains and roads here are made up."""
 
 import json
+from datetime import time
 
 import pytest
 
-from pipeline.commute import enrich, seoul
+from pipeline.commute import enrich, national, seoul
 from pipeline.commute.nearby import nearest_stations
 from pipeline.commute.rail import build_trips, headways, parse_time, rail_json, travel_minutes
 from pipeline.commute.roads import Link, MainRoads, Network
@@ -126,3 +127,33 @@ def test_enrich_leaves_buildings_without_a_coordinate_empty(tmp_path):
     near, unknown = json.loads(file.read_text())["complexes"]
     assert near["commute"] == {"stations": [[0, 2]]}
     assert unknown["commute"] is None
+
+
+def test_national_timetable_formats():
+    def row(number, line, stop, arrives, departs, day="평일", kind="일반"):
+        return number, "", line, "x", "y", kind, day, stop, arrives, departs, None, None, None
+
+    rows = national.weekday_rows([
+        row("K1", "수인분당선", "신인천", time(5, 30), time(5, 30)),
+        row("K1", "수인분당선", "숭의", time(5, 32), time(5, 32, 30)),
+        row("K1", "수인분당선", "숭의", time(6, 32), time(6, 32), day="휴일"),
+        row("B1", "신분당선", "D04-신사+D05-논현", "D04-23:48+D05-00:01", "D04-23:49+D05-  :  "),
+        row("A1", "인천국제공항선", "001-서울+002-공덕", None, "001+15:02+002+15:07"),
+        row("A2", "인천국제공항선", "001-서울+002-공덕", None, "001+15:02+002+15:07", kind="직통"),
+        row("U1", "의정부", "001-발곡+002-회룡", None, "001-05:00/002-:"),
+        row("U2", "의정부", "002-회룡+001-발곡", "002-05:10/001-05:13", "002-05:10/001-:"),
+        row("1", "인천지하철 1호선", "3139-송도,3138-국제", None, "운행시격 3분"),
+    ], log=lambda text: None)
+    assert [r[1:] for r in rows] == [
+        ("수인분당선", "인천역", 330, 330),
+        ("수인분당선", "숭의역", 332, 332.5),
+        ("신분당선", "신사역", 1428, 1429),
+        ("신분당선", "논현역", 1441, None),
+        ("공항철도", "서울역", None, 902),
+        ("공항철도", "공덕역", None, 907),
+        ("의정부경전철", "발곡역", None, 300),
+        ("의정부경전철", "회룡역", 303, None),
+        ("의정부경전철", "회룡역", 310, 310),
+        ("의정부경전철", "발곡역", 313, None),
+    ]
+    assert rows[8][0][0] == "descending"

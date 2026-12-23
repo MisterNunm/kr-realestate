@@ -36,11 +36,19 @@ SECTIONS = {
     "7호선": ["7호선", "7호선(인천)"],
     "8호선": ["8호선", "별내선"],
     "9호선": ["9호선", "9호선(연장)"],
+    "경의중앙선": ["경의중앙선", "중앙선"],
+    "수인분당선": ["분당선", "수인선"],
+    "신분당선": ["신분당선", "신분당선(연장)", "신분당선(연장2)"],
+    "공항철도": ["공항철도1호선"],
+    "의정부경전철": ["의정부선"],
 }
 LINE_OF_SECTION = {section: line for line, sections in SECTIONS.items() for section in sections}
 
 # One station with two names, and stations renamed since the coordinate file was made.
-SAME_STATION = {"총신대입구": "총신대입구(이수)", "이수": "총신대입구(이수)"}
+SAME_STATION = {
+    "총신대입구": "총신대입구(이수)", "이수": "총신대입구(이수)",
+    "서울": "서울역", "신인천": "인천", "신판교": "판교",  # as the national timetable writes them
+}
 FORMER_NAMES = {"자양": "뚝섬유원지", "평택지제": "지제"}
 # Different stations that share a name. The key is the less central one.
 SPLIT = {("양평", "경의중앙선"): "양평(경의중앙선)", ("신촌", "경의중앙선"): "신촌(경의중앙선)"}
@@ -69,7 +77,10 @@ def station_name(name, line):
 
 
 def line_name(text):
-    return f"{text}호선" if text.isdigit() else {"경의선": "경의중앙선"}.get(text, text)
+    """Line names in the transfer file to the names shown on the page."""
+    if text.isdigit():
+        return f"{text}호선"
+    return {"경의선": "경의중앙선", "인천1": "인천1호선", "우이신설경전철": "우이신설선"}.get(text, text)
 
 
 def weekday_rows(path):

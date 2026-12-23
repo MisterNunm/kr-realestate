@@ -2,15 +2,16 @@
 
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
-from . import seoul
+from . import national, seoul
 from .rail import build_trips, rail_json
 
 BASIS = (
-    "서울교통공사 열차운행시각표(2025-09-30) 기준, 평일 07:00-08:50 출발 평균. 승강장 대기와 환승 시간 포함. "
-    "1-9호선만 포함하며 수인분당선, 신분당선, 경의중앙선, 공항철도, GTX-A 등 다른 노선은 아직 반영되지 않아 "
-    "실제보다 길게 나올 수 있음."
+    "서울교통공사 열차운행시각표(2025-09-30)와 국가철도공단 도시철도운행정보(2026-06-30) 기준, "
+    "평일 07:00-08:50 출발 평균. 승강장 대기와 환승 시간 포함. "
+    "GTX-A, 인천2호선, 에버라인은 시각표가 없어 반영되지 않음."
 )
 
 
@@ -19,7 +20,12 @@ def main(folder, output):
     folder.mkdir(parents=True, exist_ok=True)
     if not all((folder / name).exists() for name in seoul.DOWNLOADS):
         seoul.download(folder)
-    trips = build_trips(seoul.weekday_rows(folder / "timetable.csv"))
+    if not (folder / "national.xlsx").exists():
+        national.download(folder / "national.xlsx")
+    trips = build_trips([
+        *seoul.weekday_rows(folder / "timetable.csv"),
+        *national.weekday_rows(national.sheet_rows(folder / "national.xlsx")),
+    ])
     platforms = {(station, trip.line) for trip in trips for station, _, _ in trip.stops}
     walks, usual = seoul.transfer_minutes(folder / "transfers.csv")
     result = rail_json(BASIS, trips, walks, usual, seoul.station_coordinates(folder / "stations.csv", platforms))
@@ -29,6 +35,8 @@ def main(folder, output):
         lines_at.setdefault(station, set()).add(line)
     pairs = [(s, a, b) for s, lines in lines_at.items() for a in lines for b in lines if a != b]
     assumed = sorted(p for p in pairs if p not in walks)
+    for line, count in sorted(Counter(trip.line for trip in trips).items()):
+        print(f"{line}: {count} trains, {sum(l == line for _, l in platforms)} stations")
     print(f"{len(trips)} weekday trains, {len(result['stations'])} stations")
     print(f"{len(assumed)} of {len(pairs)} transfers use the median of {usual:.1f} min: {assumed}")
     output.parent.mkdir(parents=True, exist_ok=True)
