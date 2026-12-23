@@ -5,11 +5,12 @@ import datetime
 import os
 import sys
 
-from .api import SERVICES, ApiError, Client
+from .api import SERVICES, ApiError, Client, QuotaExceeded
 from .build import build
-from .collect import collect, recent_months
+from .collect import AGAIN, BROKEN, collect, recent_months
 from .store import Store
 
+EXIT_AGAIN = 75  # tells the workflow to start another run
 KST = datetime.timezone(datetime.timedelta(hours=9))
 
 
@@ -25,7 +26,7 @@ def smoke(client, today):
             print("  rows:", len(client.month(kind, "11680", month)), "after all pages")
             print("  example:", items[0] if items else None)
         except ApiError as error:
-            ok = False
+            ok = ok and isinstance(error, QuotaExceeded)  # the key works, tomorrow continues
             print(f"{'/'.join(kind)}: {error}")
     return ok
 
@@ -53,7 +54,11 @@ def main():
         if args.command == "smoke":
             ok = smoke(client, now.date())
         else:
-            ok = collect(client, Store(args.raw, args.release), now.date(), args.refresh, args.minutes)
+            outcome = collect(client, Store(args.raw, args.release), now.date(), args.refresh, args.minutes)
+            print("outcome:", outcome)
+            if outcome == AGAIN:
+                sys.exit(EXIT_AGAIN)
+            ok = outcome != BROKEN
     sys.exit(0 if ok else 1)
 
 
