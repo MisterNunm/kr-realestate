@@ -27,21 +27,24 @@ jobs:
     timeout-minutes: 45
     concurrency:
       group: buildings-files-${{ github.ref }}
+    outputs:
+      ok: ${{ steps.reach.outputs.ok }}
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest tests.test_buildings
       - name: Check that this runner can reach the sources
-        id: check
-        run: python3 -m buildings check
-      - name: Try again on another runner
-        if: ${{ failure() && steps.check.conclusion == 'failure' && env.ON_MAIN == 'true' }}
-        run: sh .github/buildings-again.sh
-      - run: pip install -q -r buildings/requirements.txt
+        id: reach
+        run: sh .github/buildings-reach.sh
+      - if: ${{ steps.reach.outputs.ok }}
+        run: pip install -q -r buildings/requirements.txt
       - name: Get earlier answers
+        if: ${{ steps.reach.outputs.ok }}
         run: sh .github/buildings-answers.sh
       - name: Collect the public files
+        if: ${{ steps.reach.outputs.ok }}
         run: python3 -m buildings collect --limit 0
       - name: Test the match on this year's deals
+        if: ${{ steps.reach.outputs.ok }}
         run: |
           mkdir -p deals
           year=$(TZ=Asia/Seoul date +%Y)
@@ -50,10 +53,11 @@ jobs:
             python3 -m buildings enrich
           fi
       - name: Publish
-        if: ${{ env.ON_MAIN == 'true' }}
+        if: ${{ steps.reach.outputs.ok && env.ON_MAIN == 'true' }}
         run: sh .github/buildings-publish.sh buildings kapt-list shop-points
   lookups: # one answer at a time from the APIs, for hours
     needs: files
+    if: ${{ needs.files.outputs.ok }}
     runs-on: ubuntu-latest
     timeout-minutes: 355
     concurrency:
@@ -61,15 +65,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check that this runner can reach the sources
-        id: check
-        run: python3 -m buildings check
-      - name: Try again on another runner
-        if: ${{ failure() && steps.check.conclusion == 'failure' && env.ON_MAIN == 'true' }}
-        run: sh .github/buildings-again.sh
-      - run: pip install -q -r buildings/requirements.txt
+        id: reach
+        run: sh .github/buildings-reach.sh
+      - if: ${{ steps.reach.outputs.ok }}
+        run: pip install -q -r buildings/requirements.txt
       - name: Get earlier answers
+        if: ${{ steps.reach.outputs.ok }}
         run: sh .github/buildings-answers.sh
       - name: Look up 주차 and 공급면적
+        if: ${{ steps.reach.outputs.ok }}
         run: |
           if [ "$ON_MAIN" != true ]; then
             python3 -m buildings collect --limit 15 --minutes 5
