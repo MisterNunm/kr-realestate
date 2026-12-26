@@ -92,7 +92,7 @@ Known data facts: low 2022 매매 in 서울 is a real slow market. 인천 옹진
 
 Automatic but can stop:
 - **Scheduled workflows pause after 60 days without a commit** on a public repo (earliest about 2027-02-21). Fix: Actions page, press Enable workflow, or push any commit.
-- **data.go.kr approvals** (실거래가 APIs, K-apt, 건축물대장, TAGO, 놀이시설, EV chargers) have expiry dates. **Unverified.** Check each in the data.go.kr My Page. A failing key shows as repeated red runs of the collectors.
+- **data.go.kr approvals** have expiry dates. From the owner's list of 2026-12-23, these expire **2028-12-23**: 국토교통부 버스노선, TAGO 버스노선정보, 경기도 버스노선 조회, 건축HUB 건축물대장정보, 공동주택 기본 정보제공, LH 분양임대공고별 상세정보, 공동주택 단지 목록제공, 아파트 분양권전매, 아파트 매매 실거래가 (and 상세), 아파트 전월세 실거래가. **Unverified:** 한국부동산원 단지 식별정보 (no expiry shown in the list) and the later approvals for 오피스텔, 어린이놀이시설 and EV chargers. Check those in the data.go.kr My Page. A failing key shows as repeated red runs of the collectors.
 - Watch for runs that end green with a notice that no runner reached data.go.kr: nothing was fetched.
 - 2027-01-03: first scheduled commute build. Check it succeeds.
 
@@ -131,4 +131,4 @@ Own PRs have been merged once checks pass (the owner said "Yes keep merging" on 
 
 ## Not in this repo
 
-Project notes from earlier sessions lived outside GitHub; the useful parts are copied above. Unverified items: data.go.kr expiry dates, the Pages settings page, direct 호가 link formats, driving times against a map app.
+Project notes from earlier sessions lived outside GitHub; the useful parts are copied above. Unverified items: expiry of the 단지 식별정보, 오피스텔, 놀이시설 and EV charger approvals, the Pages settings page, direct 호가 link formats, driving times against a map app.
