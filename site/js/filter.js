@@ -84,7 +84,7 @@ export function search(rows, complexesByRegion, f, rail = null) {
     const m2 = c.areas[row.a];
     if (band && !(m2 >= band[0] && m2 < band[1])) continue;
     if (f.dong && c.dong !== f.dong) continue;
-    if (q && !`${nameOf(c)}${c.dong}`.replace(/\s/g, '').toLowerCase().includes(q)) continue;
+    if (q && !`${nameOf(c)}${(c.alt ?? []).join('')}${c.dong}`.replace(/\s/g, '').toLowerCase().includes(q)) continue;
     if (f.built && !(c.built >= +f.built)) continue;
     const units = f.units ? households(c)?.total : null;
     const cars = f.parking ? perUnit(c.parking) : null;

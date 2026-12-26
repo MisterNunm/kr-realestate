@@ -16,6 +16,13 @@ const c = (o) => ({ name: '테스트', dong: '시험동', built: 2010, areas: [5
 const row = (b, a, o) => ({ region: '1', b, a, trade_last: 100000, trade_last_date: '2026-01-01', ...o });
 const run = (list, rows, f, rail) => search(rows, new Map([['1', list]]), { ...DEFAULTS, ...f }, rail).map((x) => x.b);
 
+test('the name search also matches other names of a building', () => {
+  const list = [c({ name: '주공19단지(창동리버타운)', dong: '창동', alt: ['창동주공19단지'] }), c({ name: '다른집', dong: '창동' })];
+  const rows = [row(0, 0), row(1, 0)];
+  assert.deepEqual(run(list, rows, { q: '창동주공' }), [0]);
+  assert.deepEqual(run(list, rows, { q: '창동' }).sort(), [0, 1]);
+});
+
 test('money and area', () => {
   assert.equal(money(123400), '12억 3,400');
   assert.equal(money(120000), '12억');

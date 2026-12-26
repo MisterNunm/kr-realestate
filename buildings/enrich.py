@@ -104,6 +104,11 @@ def enrich(data, records, log=print):
                 for field in FIELDS:
                     item[field] = record[field]
                     total[field] += record[field] is not None
+                # Other names of the same 단지, so a search finds it by the everyday name too.
+                alt = [n for n in record["names"] if norm(n) not in norm(item["name"] or "")]
+                if alt:
+                    item["alt"] = alt
+                    total["alt names"] += 1
                 if record["lat"]:
                     item["point"] = record["point"]
                     total["point " + record["point"]] += 1
