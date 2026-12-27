@@ -4,7 +4,7 @@ Written 2026-12-26. State below was checked against GitHub on that date. Anythin
 
 ## What this is
 
-한국 부동산 워치: a Korean-language static web page for deciding on a home purchase in 수도권. It shows 실거래가 (매매, 전세, 월세) for 아파트 in 서울, 경기 and 인천, and 오피스텔 in 서울 only, with 세대수, 주차, 배정 초등학교, nearest station and bus stop, commute and driving times, a 가격별 검색 tab by area and price band, and a 예산 검토 tab (loan and tax calculator). 연립다세대 (빌라) was dropped on purpose. Font is IBM Plex Mono, primary colour green. Do not use em-dashes; use hyphens. No estimated values are shown as fact: where no real data exists the page shows 정보 없음, and calculated values (commute, driving) are labelled 추정.
+한국 부동산 워치: a Korean-language static web page for deciding on a home purchase in 수도권. It shows 실거래가 (매매, 전세, 월세) for 아파트 in 서울, 경기 and 인천, with 세대수, 주차, 배정 초등학교, nearest station and bus stop, commute and driving times, a 가격별 검색 tab by area and price band, and a 예산 검토 tab (loan and tax calculator). 연립다세대 (빌라) and 오피스텔 were dropped on purpose. Font is IBM Plex Mono, primary colour green. Do not use em-dashes; use hyphens. No estimated values are shown as fact: where no real data exists the page shows 정보 없음, and calculated values (commute, driving) are labelled 추정.
 
 Live page: https://misternunm.github.io/kr-realestate/
 
@@ -47,15 +47,14 @@ Key page files: `site/js/groups.js` (areas and price bands), `loan.js`, `costs.j
 | Tests, Check page data | on push | Tests and a real-data build check |
 | Others (probes, diagnostics, "Check ..." ) | manual | One-off checks, safe to ignore |
 
-Restart a collection: `gh api -X POST repos/MisterNunm/kr-realestate/actions/workflows/collect.yml/dispatches -f ref=main -F 'inputs[type]=apt'`.
+Restart a collection: `gh api -X POST repos/MisterNunm/kr-realestate/actions/workflows/collect.yml/dispatches -f ref=main`.
 
 ## Data and sources
 
 | Data | Source | Notes |
 |---|---|---|
 | 아파트 매매, 전월세 | 국토교통부 실거래가 APIs on data.go.kr | 2017-01 to now, 서울/경기/인천 |
-| 오피스텔 매매, 전월세 | same, 오피스텔 APIs | 서울 only (a decision). The 매매 API is flaky: 1-2% of months fail and are fetched next run |
-| 단지 list, 세대수 | 한국부동산원 단지 식별정보 (file, 2026-08-31) | Contains no 오피스텔 세대수 |
+| 단지 list, 세대수 | 한국부동산원 단지 식별정보 (file, 2026-08-31) | K-apt `kapt-base` fills missing newer 단지 |
 | 주차 | K-apt APIs, 건축물대장 API, Seoul 공동주택 list | |
 | Coordinates | V-World GIS건물통합정보 (manual download), Seoul list, shop points, 놀이시설 and EV-charger addresses | Must credit 국토교통부 GIS건물통합정보, 한국환경공단, 행정안전부 |
 | 배정 초등학교 | 초등학교통학구역 and 학교학구도연계정보 | Tested per 동. `split` or `near` where a 단지 spans zones |
@@ -82,7 +81,6 @@ Coverage in `raw/buildings.jsonl.gz` on 12-26 (share of 단지 with the value):
 | 서울 아파트 | 10,073 | 98% | 98% | 83% | 98% | 36% |
 | 경기 아파트 | 8,938 | 95% | 98% | 85% | 97% | 0% |
 | 인천 아파트 | 2,452 | 92% | 98% | 76% | 97% | 0% |
-| 서울 오피스텔 | 5,448 | 0% | 95% | 43% | 94% | 6% |
 
 So 경기/인천 주차 did fill in. 공급면적 (평형) is thin outside 서울 아파트: the 건축물대장 lookup is slow and some registers mix shared area into 전용 (e.g. 은마). Treat 평형 as incomplete. About 2% of 단지 have no location and 467 아파트 (as of 12-23) had no further source.
 
@@ -92,14 +90,14 @@ Known data facts: low 2022 매매 in 서울 is a real slow market. 인천 옹진
 
 Automatic but can stop:
 - **Scheduled workflows pause after 60 days without a commit** on a public repo (earliest about 2027-02-21). Fix: Actions page, press Enable workflow, or push any commit.
-- **data.go.kr approvals** have expiry dates. From the owner's list of 2026-12-23, these expire **2028-12-23**: 국토교통부 버스노선, TAGO 버스노선정보, 경기도 버스노선 조회, 건축HUB 건축물대장정보, 공동주택 기본 정보제공, LH 분양임대공고별 상세정보, 공동주택 단지 목록제공, 아파트 분양권전매, 아파트 매매 실거래가 (and 상세), 아파트 전월세 실거래가. **Unverified:** 한국부동산원 단지 식별정보 (no expiry shown in the list) and the later approvals for 오피스텔, 어린이놀이시설 and EV chargers. Check those in the data.go.kr My Page. A failing key shows as repeated red runs of the collectors.
+- **data.go.kr approvals** have expiry dates. From the owner's list of 2026-12-23, these expire **2028-12-23**: 국토교통부 버스노선, TAGO 버스노선정보, 경기도 버스노선 조회, 건축HUB 건축물대장정보, 공동주택 기본 정보제공, LH 분양임대공고별 상세정보, 공동주택 단지 목록제공, 아파트 분양권전매, 아파트 매매 실거래가 (and 상세), 아파트 전월세 실거래가. **Unverified:** 한국부동산원 단지 식별정보 (no expiry shown in the list) and the later approvals for 어린이놀이시설 and EV chargers. Check those in the data.go.kr My Page. A failing key shows as repeated red runs of the collectors.
 - Watch for runs that end green with a notice that no runner reached data.go.kr: nothing was fetched.
 - 2027-01-03: first scheduled commute build. Check it succeeds.
 
 Manual, by hand:
 - **Average mortgage rates**: edit `AVERAGE` in `site/js/loan.js` each month. It currently shows 2026년 10월 (4.98% all, 5.13 fixed, 4.90 variable). Source: 한국은행 ECOS table 121Y006 or news. The owner chose hand updates over an ECOS key; do not probe ECOS with its shared sample key.
 - **채권 할인율** in `site/js/costs.js` (`defaults.discount` 13.8, dated 2026-11-24): it changes daily; editable on the page.
-- Loan rules checked 2026-12-23: LTV 40% in 규제지역, 70% elsewhere in 수도권, 생애최초 70%, 서민·실수요자 60%, caps 6억/4억/2억, stress rate 3% x share. Recheck: 은행연합회 stress rate for 2027 H1 (end of Dec 2026), DSR income averaging from 2027-01-01 (not in the calculator), 현실화율 and 법무사 보수표 yearly, 생애최초 and birth tax relief end 2028-12-31. The 오피스텔 view deliberately shows no loan or tax figures.
+- Loan rules checked 2026-12-23: LTV 40% in 규제지역, 70% elsewhere in 수도권, 생애최초 70%, 서민·실수요자 60%, caps 6억/4억/2억, stress rate 3% x share. Recheck: 은행연합회 stress rate for 2027 H1 (end of Dec 2026), DSR income averaging from 2027-01-01 (not in the calculator), 현실화율 and 법무사 보수표 yearly, 생애최초 and birth tax relief end 2028-12-31.
 - **규제지역 list** and 디딤돌 terms in `loan.js` and `didimdol.js`: recheck against official notices.
 - **V-World building file**: the three `AL_D010_*_20261209.zip` files in the release were downloaded by hand (V-World blocks GitHub). Refresh by logging in at V-World, downloading 서울/경기/인천 SHP zips with the original file names, adding them to the release, and re-running Collect 단지 정보. Never work around the block.
 - **단지 식별정보 file** is dated 2026-08-31; newer 단지 are missing from it, so they lack 세대수.
@@ -113,7 +111,7 @@ Manual, by hand:
 Areas are by 법정동. Partly included 동 are split by 단지 name, checked against 도로명 in the raw deals.
 - 서울: 강남권 (강남, 서초, 송파), 동북권 (동대문, 성북, 성동), 북부권 (노원, 도봉, 강북), 동부권 (광진, 중랑), 동작·관악 together, plus 강서, 서남, 강동, 시내, 서북 groups as in `groups.js`.
 - 경기/인천 named areas: 동판교 (삼평동, 백현동), 서판교 (판교동, 운중동, 하산운동), 판교대장 (대장동), 분당 (rest of 분당구), 복정동, 상현지구, 광교, 평촌신도시, 운정신도시, 죽전, 검단, 검암, 구리, 별내, 미사, 일산, 김포, 과천, 동탄, 중동(부천), 청라, 송도, 작전, and 위례 (shown whole under both 서울 and 경기). The rest of 경기 is by 시, labelled "... 제외".
-- Price bands: under 5억, 5-7, 7-8, 8-10, 10-15, 15억 and up. Medians cover the last 12 months, 전세 includes renewals. 아파트 / 오피스텔 and 매매 / 전세 switches exist.
+- Price bands: under 5억, 5-7, 7-8, 8-10, 10-15, 15억 and up. Medians cover the last 12 months, 전세 includes renewals. 매매 / 전세 switches exist.
 
 ## Rules and limits to respect
 

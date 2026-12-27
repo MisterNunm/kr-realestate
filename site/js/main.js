@@ -45,7 +45,7 @@ function syncForm() {
   state.dong = options(field.dong, dongs.map((x) => [x, x]), state.region ? '전체' : '구 먼저 선택', state.dong);
   field.dong.disabled = !state.region;
   field.area.value = state.area || '';
-  for (const k of ['type', 'deal', 'q', 'min', 'max', 'rentMax', 'area', 'built', 'units', 'parking', 'dest', 'mins']) field[k].value = state[k];
+  for (const k of ['deal', 'q', 'min', 'max', 'rentMax', 'area', 'built', 'units', 'parking', 'dest', 'mins']) field[k].value = state[k];
   sort.value = state.sort;
   labelExtra();
   $('f-rent').hidden = state.deal !== 'wolse';
@@ -201,10 +201,10 @@ async function ensure(code, type) {
   return map.get(code);
 }
 
-/** The other tabs have their own 주택 유형, deal and commute destination. 예산 검토 is about buying an 아파트. */
+/** The other tabs have their own deal and commute destination. All views show 아파트 only. */
 const mode = () => ({
-  targets: () => ({ type: targets.type(), deal: targets.deal(), dest: targets.dest() }),
-  budget: () => ({ type: budget.type(), deal: 'trade', dest: budget.dest() }),
+  targets: () => ({ type: 'apt', deal: targets.deal(), dest: targets.dest() }),
+  budget: () => ({ type: 'apt', deal: 'trade', dest: budget.dest() }),
 }[view]?.() ?? { type: state.type, deal: state.deal, dest: state.dest });
 
 async function show(key, areaIndex) {
@@ -283,14 +283,14 @@ async function loadSido(sido, type) {
   return { rows: rows.filter((x) => codes.has(x.region)), regions: list, complexes: loaded[type] };
 }
 
-/** Every 아파트 of 수도권 (or every 오피스텔 of 서울), for the 예산 검토 tab. */
-async function loadAll(type = 'apt') {
-  const list = regions.filter((r) => meta.coverage[type]?.[r.code]);
+/** Every 아파트 of 수도권, for the 예산 검토 tab. */
+async function loadAll() {
+  const list = regions.filter((r) => meta.coverage.apt?.[r.code]);
   const [rows] = await Promise.all([
-    loadSummary(type, list.map((r) => r.code)),
-    pool(list, 8, (r) => ensure(r.code, type)),
+    loadSummary('apt', list.map((r) => r.code)),
+    pool(list, 8, (r) => ensure(r.code, 'apt')),
   ]);
-  return { rows, regions: list, complexes: loaded[type] };
+  return { rows, regions: list, complexes: loaded.apt };
 }
 
 /** 가격별 검색 and 예산 검토 have the same filters, so a choice in one goes along to the other. */
@@ -310,7 +310,7 @@ function showTab(next) {
   $('tab-targets').hidden = view !== 'targets';
   for (const b of $('tabs').children) b.toggleAttribute('aria-current', b.dataset.tab === view);
   $('tab-budget').hidden = view !== 'budget';
-  if (view === 'budget') showCoverage(regions.filter((r) => meta.coverage.apt?.[r.code]), 'apt'); // the 오피스텔 view covers part of this
+  if (view === 'budget') showCoverage(regions.filter((r) => meta.coverage.apt?.[r.code]), 'apt');
   return { targets, budget }[view]?.refresh() ?? refresh();
 }
 $('tabs').addEventListener('click', (e) => { if (e.target.dataset.tab && e.target.dataset.tab !== view) showTab(e.target.dataset.tab); });

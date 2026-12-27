@@ -12,7 +12,7 @@ from collector.regions import SIDO
 
 from . import api, deals, enrich, match, regions
 
-USED = ("apt", "offi")  # 연립 and 다세대 are not on the page
+USED = ("apt",)  # 연립, 다세대 and 오피스텔 are not on the page
 KST = datetime.timezone(datetime.timedelta(hours=9))
 FACILITIES = "놀이시설 and 전기차 충전소, with names " + datetime.date.today().strftime("%Y-%m")
 ADDRESS_POINTS = os.path.join(os.path.dirname(__file__), "address-points.jsonl.gz")
@@ -46,12 +46,12 @@ def lots_of(records):
 def look_up(client, records, folder, limit, minutes):
     """Fill the caches from both APIs at the same time. They have separate daily limits.
 
-    서울 아파트 come first, then 경기 and 인천, then 오피스텔. The biggest 단지 lead each group,
+    서울 아파트 come first, then 경기 and 인천. The biggest 단지 lead each group,
     and a new 단지 of unknown size counts as 300 세대. Returns newly cached items added.
     """
     start = time.monotonic()
     ranked = sorted((r for r in records if r["type"] in USED),
-                    key=lambda r: (r["type"] != "apt", r["region"][:2] != "11", -(r["units"] or 300)))
+                    key=lambda r: (r["region"][:2] != "11", -(r["units"] or 300)))
 
     def kapt():
         # 단지 without 주차 first. The rest only gain the 지상/지하 split.
@@ -65,7 +65,7 @@ def look_up(client, records, folder, limit, minutes):
     def register():
         # Without K-apt first: for the others the K-apt lookup may already be enough.
         missing = [r for r in ranked if not r["parking"] and api.lot_params(r)]
-        missing.sort(key=lambda r: (r["type"] != "apt", bool(r.get("kapt"))))
+        missing.sort(key=lambda r: bool(r.get("kapt")))
         reg_path, reg_old = f"{folder}/register.jsonl.gz", f"{folder}/register-11.jsonl.gz"
         reg_before = len(api.read_cache(reg_path) or api.read_cache(reg_old))
         reg_after = api.fill(reg_path, lots_of(missing), lambda lot: api.register(client, lot),
@@ -84,7 +84,7 @@ def apply_caches(records, folder):
     """Use every answer collected so far. K-apt wins over 건축물대장."""
     def cache(name):
         return api.read_cache(f"{folder}/{name}.jsonl.gz") or api.read_cache(f"{folder}/{name}-11.jsonl.gz")
-    api.apply_kapt(records, cache("kapt"))
+    api.apply_kapt(records, cache("kapt"), cache("kapt-base"))
     api.apply_register(records, cache("register"))
     tables = cache("supply")
     for record in records:
@@ -120,25 +120,37 @@ def collect(path, limit, minutes, rounds=1, publish=False):
     records += seoul_records[before:]
     year = datetime.datetime.now(KST).year
     apartments = deals.read(folder, "apt", "apt-trade-*", f"apt-rent-*-{year}", f"apt-rent-*-{year - 1}")
-    found = deals.new_apartments(apartments, records), deals.offi(folder, records)
-    print(f"only in the deals: {len(found[0])} 아파트 단지, {len(found[1])} 오피스텔 lots")
-    records += found[0] + found[1]
+    found = deals.new_apartments(apartments, records)
+    print(f"only in the deals: {len(found)} 아파트 단지")
+    records += found
 
     base_added = 0
+    kapt_listed = []
     if key:
         codes = [c for sido in ("28", "41") for c in SIDO[sido][1]]
         codes += [c for group in regions.GROUPS.values() for c in group if c not in codes]
         lists = api.fill(f"{folder}/kapt-list.jsonl.gz", codes, lambda code: api.kapt_list(client, code),
                          len(codes), time.monotonic() + 1200, workers=2)
-        print("K-apt list:", dict(match.add_kapt_list(records, [i for v in lists.values() for i in v])))
+        kapt_listed = [i for v in lists.values() for i in v]
+        print("K-apt list:", dict(match.add_kapt_list(records, kapt_listed)))
         used = {r["kapt"] for r in records if r.get("kapt")}
-        left = [i["kaptCode"] for v in lists.values() for i in v if i["kaptCode"] not in used]
+        left = [i["kaptCode"] for i in kapt_listed if i["kaptCode"] not in used]
         base_path = f"{folder}/kapt-base.jsonl.gz"
         base_before = len(api.read_cache(base_path))
         bases = api.fill(base_path, left, lambda code: api.kapt_base(client, code),
                          limit, time.monotonic() + minutes * 6, workers=4)  # a tenth of the time
-        base_added = max(0, len(bases) - base_before)
         print("K-apt by address:", dict(match.add_kapt_addresses(records, bases)))
+        lot_counts = collections.Counter(
+            " ".join(api.lot_params(r).values()) for r in records if r["type"] == "apt" and api.lot_params(r))
+        need_base = [r["kapt"] for r in records if r["type"] == "apt" and r.get("kapt") and (
+            not r["units"] or (api.lot_params(r) and lot_counts[" ".join(api.lot_params(r).values())] > 1))]
+        if need_base:
+            bases = api.fill(base_path, need_base, lambda code: api.kapt_base(client, code),
+                             limit, time.monotonic() + minutes * 6, workers=4)
+        base_added = max(0, len(bases) - base_before)
+
+    by_lot, by_dong = deals.current_bjd(folder, f"apt-trade-*-{year}", f"apt-trade-*-{year - 1}")
+    print("updated 2026 bjd codes:", deals.update_bjd(records, by_lot, by_dong, kapt_listed))
 
     spots = places.Places.load(ADDRESS_POINTS, "위치정보요약DB")
     if spots:

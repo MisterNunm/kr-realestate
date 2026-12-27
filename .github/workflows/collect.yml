@@ -11,11 +11,6 @@ on:
         description: Only check that the key and the APIs work
         type: boolean
         default: false
-      type:
-        description: What to collect
-        type: choice
-        options: [all, apt, offi]
-        default: all
       attempt:
         description: Set by the workflow when it starts itself again
         default: "1"
@@ -24,19 +19,15 @@ permissions:
   actions: write # to start itself again
 jobs:
   collect:
-    strategy:
-      fail-fast: false
-      matrix: # every API has its own daily limit, so the types run side by side
-        type: ${{ fromJSON((inputs.type || 'all') == 'all' && '["apt", "offi"]' || format('["{0}"]', inputs.type)) }}
-    concurrency: # one run per type, because each type has its own raw files
-      group: ${{ matrix.type == 'apt' && 'collect' || format('collect-{0}', matrix.type) }}
+    concurrency: # one run at a time for raw files
+      group: collect
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
       DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
       GH_TOKEN: ${{ github.token }}
       PYTHONUNBUFFERED: "1"
-      TYPE: ${{ matrix.type }}
+      TYPE: apt
       ATTEMPT: ${{ inputs.attempt || '1' }}
       SMOKE_ONLY: ${{ inputs.smoke_only || false }}
     steps:

@@ -45,18 +45,18 @@ The 도로명주소 coordinate file and API would be exact, but they are only fo
 - `school`: `{"names", "basis"}`. More than one name means a 공동통학구역. Every residential building of the 단지's lot is tested against the zones. When they are in different zones, `names` has all the schools, `split` is `true`, and `by` lists `{"names", "count", "buildings"}` per zone, with the 동 names of the official building file and the number of buildings. The building file lacks many 단지 built since about 2010. Those are tested at their one coordinate, and `near` lists the schools of other zones that begin within 200 m of it (50 m under 300 세대). Buildings on a second lot can be missed, so confirm the school with the 교육지원청 before relying on it.
 - `lat`, `lng`: WGS84.
 - `supply`: 공급면적 in ㎡ in the order of `areas`, null where unknown, absent when none is known. It is our own sum: 전용면적 plus the shared parts named 계단, 복도, 승강기, 벽체 and similar. 주차장, 기계실, 관리사무소 and similar rooms are left out. It is dropped when 전용률 falls outside 60-88%.
-- Anything unknown stays `null`. A parking count of 0 is treated as unknown, and so is one below 0.1 or above 5 per household, because the Seoul list contains placeholders such as 1 space for 834 households.
+- Anything unknown stays `null`. A parking count of 0 is treated as unknown, and so is one below 0.1 or above 5 per household, because the Seoul list contains placeholders such as 1 space for 834 households. When a 1990s `표제부` repeats the exact same site parking count on every residential building row so the sum exceeds 5 per household, that single value is used as the site total.
 
 ## Matching
 
 - Seoul list to 단지: road address, then 동 and name, then 동, build year and exact 세대수 if only one fits. A row for a separate 임대 block or for a rebuilt site is not attached.
 - K-apt to 단지 in 경기 and 인천: 동 and name. A name inside the other name counts if the numbers agree and only one 단지 fits.
-- 실거래가 to 단지: same 지번 plus name or build year, then same 동 and name. If two fit, neither is used.
-- 화성 and parts of 인천 got new 시군구 codes in 2026. `buildings/regions.py` treats old and new codes as one place, and the 동 name tells them apart.
-- 오피스텔 have no public 단지 list. Their records come from the deals: one per lot, with the 주차 total of the whole lot from 건축물대장 and no household count.
+- K-apt basic info (`kapt-base`) supplies `kaptdaCnt` when a 단지 has no 세대수 or shares a lot with another 아파트, and updates `parking.units` so spaces per household reflect the K-apt scope.
+- 실거래가 to 단지: same 지번 plus name or build year, then same 동 and name. On shared lots with multiple candidates, a unique substring match against the primary name or a unique parenthesized builder/block token breaks the tie; otherwise neither is used.
+- 화성 and parts of 인천 got new 시군구 codes in 2026. `buildings/regions.py` treats old and new codes as one place, the 동 name tells them apart, and `deals.update_bjd` updates pre-2026 `bjd` codes from 2025-2026 trade deals and K-apt list codes before calling 건축물대장.
 - 아파트 with deals that the 단지 식별정보 file does not have, mostly new 단지, also get a record from the deals.
-- 연립 and 다세대 are not covered.
-- Some records cover several joined 단지. `parking.units` is then the household count of the whole group, so spaces per household stay correct.
+- 연립, 다세대 and 오피스텔 are not covered.
+- Some records cover several joined 단지. `parking.units` is then the household count of the whole group, so spaces per household stay correct. Co-located 아파트 records on one lot share a single peer's combined K-apt/Seoul parking (when its unit count matches their sum) or share 건축물대장 parking (when `hhldCnt` matches their sum).
 
 ## Known limits
 

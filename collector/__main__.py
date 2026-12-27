@@ -21,7 +21,6 @@ def smoke(client, today, home=None):
     for kind in SERVICES:
         if home not in (None, kind[0]):
             continue
-        needed = kind[0] == "apt"  # 오피스텔 may still wait for its approval
         try:
             total, items = client.page(kind, "11680", month, 1)
             print(f"{'/'.join(kind)} 강남구 {month}: total {total}, {len(items)} rows in one page")
@@ -29,7 +28,7 @@ def smoke(client, today, home=None):
             print("  rows:", len(client.month(kind, "11680", month)), "after all pages")
             print("  example:", items[0] if items else None)
         except ApiError as error:
-            ok = ok and (not needed or isinstance(error, QuotaExceeded))
+            ok = ok and isinstance(error, QuotaExceeded)
             print(f"{'/'.join(kind)}: {error}")
     return ok
 

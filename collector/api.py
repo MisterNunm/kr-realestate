@@ -11,10 +11,8 @@ BASE = "https://apis.data.go.kr/1613000"
 SERVICES = {
     ("apt", "trade"): "RTMSDataSvcAptTradeDev",
     ("apt", "rent"): "RTMSDataSvcAptRent",
-    ("offi", "trade"): "RTMSDataSvcOffiTrade",
-    ("offi", "rent"): "RTMSDataSvcOffiRent",
 }
-NAME_FIELD = {"apt": "aptNm", "offi": "offiNm"}
+NAME_FIELD = {"apt": "aptNm"}
 # Fields the build step cannot work without, next to the name.
 REQUIRED = {
     "trade": {"umdNm", "excluUseAr", "dealYear", "dealMonth", "dealDay", "dealAmount", "cdealType"},

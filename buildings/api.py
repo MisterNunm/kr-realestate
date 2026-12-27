@@ -138,14 +138,20 @@ def kapt_base(client, code):
     return {k: item.get(k) for k in ("kaptName", "kaptAddr", "doroJuso", "bjdCode", "kaptdaCnt", "kaptUsedate")}
 
 
-def apply_kapt(records, cache):
+def apply_kapt(records, cache, bases=None):
+    bases = bases or {}
     for record in records:
+        base = bases.get(record.get("kapt")) or {}
+        base_units = number(base.get("kaptdaCnt"))
+        if not record["units"] and base_units:
+            record["units"] = base_units
+            record["units_from"] = {"source": "K-apt", "date": None}
         item = cache.get(record.get("kapt"))
         if not item:
             continue
         above, below = number(item.get("kaptdPcnt")), number(item.get("kaptdPcntu"))
         old = record["parking"] or {}
-        units = old.get("units") or record["units"]
+        units = base_units or old.get("units") or record["units"]
         total = spaces((above or 0) + (below or 0), units)
         if total:
             record["parking"] = {"total": total, "above": above, "below": below,
@@ -210,11 +216,30 @@ def shared_uses(client, lot):
             for i in (body.get("items") or {}).get("item") or []]
 
 
-def register_spaces(recap, title):
-    """Site total if the register has one, else the sum over its buildings. 0 is unknown."""
+def register_spaces(recap, title, units=None):
+    """Site total if the register has one, else the sum over its buildings. 0 is unknown.
+
+    Some 1990s registers repeat the whole-site count on every residential 표제부 row.
+    When the sum exceeds 5 spaces/unit and every residential row with parking has the
+    exact same count, treat that value as the site total.
+    """
     def count(item):
         return number(item.get("totPkngCnt")) or sum(number(item.get(c)) or 0 for c in COUNTS)
-    return sum(map(count, recap)) or sum(map(count, title)) or None
+    recap_sum = sum(map(count, recap))
+    if recap_sum:
+        return recap_sum
+    title_sum = sum(map(count, title))
+    if not title_sum:
+        return None
+    if units and title_sum > 5 * units:
+        for pred in (
+            lambda i: number(i.get("hhldCnt")) or "공동주택" in str(i.get("mainPurpsCdNm") or ""),
+            lambda i: number(i.get("hhldCnt")),
+        ):
+            vals = [count(i) for i in title if count(i) and pred(i)]
+            if len(vals) >= 2 and len(set(vals)) == 1:
+                return vals[0]
+    return title_sum
 
 
 def register_households(recap, title):
@@ -225,24 +250,43 @@ def register_households(recap, title):
 
 
 def apply_register(records, cache):
-    """Only for lots with a single 단지, because the register counts the whole lot."""
+    """Apply 건축물대장 counts, and share whole-lot parking across co-located 아파트 단지."""
     lots = {}
     for record in records:
         if lot_params(record):
             lots.setdefault(" ".join(lot_params(record).values()), []).append(record)
     for lot, group in lots.items():
-        if lot not in cache or len(group) != 1:
-            continue
-        recap, title = cache[lot]
-        households = register_households(recap, title)
-        if not group[0]["units"] and group[0]["type"] == "apt" and households:
-            group[0]["units"] = households
-            group[0]["units_from"] = {"source": "건축물대장", "date": None}
-        if not group[0]["parking"]:
-            total = spaces(register_spaces(recap, title), group[0]["units"])
-            if total:
-                group[0]["parking"] = {"total": total, "above": None, "below": None,
-                                       "units": group[0]["units"], "source": "건축물대장"}
+        if len(group) == 1:
+            if lot not in cache:
+                continue
+            recap, title = cache[lot]
+            households = register_households(recap, title)
+            if not group[0]["units"] and group[0]["type"] == "apt" and households:
+                group[0]["units"] = households
+                group[0]["units_from"] = {"source": "건축물대장", "date": None}
+            if not group[0]["parking"]:
+                total = spaces(register_spaces(recap, title, group[0]["units"]), group[0]["units"])
+                if total:
+                    group[0]["parking"] = {"total": total, "above": None, "below": None,
+                                           "units": group[0]["units"], "source": "건축물대장"}
+        elif len(group) > 1 and all(r["type"] == "apt" and r["units"] for r in group):
+            sum_u = sum(r["units"] for r in group)
+            with_p = [r for r in group if r["parking"] and r["parking"].get("units")]
+            without_p = [r for r in group if not r["parking"]]
+            if without_p and len(with_p) == 1:
+                p = with_p[0]["parking"]
+                if p["units"] > with_p[0]["units"] * 1.15 and 0.80 <= sum_u / p["units"] <= 1.05:
+                    for r in without_p:
+                        r["parking"] = dict(p)
+            elif not with_p and lot in cache:
+                recap, title = cache[lot]
+                reg_hh = register_households(recap, title)
+                if reg_hh and 0.90 <= sum_u / reg_hh <= 1.10:
+                    total = spaces(register_spaces(recap, title, sum_u), sum_u)
+                    if total:
+                        for r in group:
+                            r["parking"] = {"total": total, "above": None, "below": None,
+                                            "units": sum_u, "source": "건축물대장"}
 
 
 def smoke(client):
