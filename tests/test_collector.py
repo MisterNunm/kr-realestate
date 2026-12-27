@@ -105,16 +105,12 @@ class FakeApi:
     def __call__(self, url):
         query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
         is_rent = "Rent/" in url
-        name = "offiNm" if "Offi" in url else "aptNm"
         self.calls.append((is_rent, query["LAWD_CD"], query["DEAL_YMD"]))
         if self.limit is not None and not is_rent and len(self.calls) > self.limit:
             return 200, refusal("22")
         month = query["DEAL_YMD"]
         make = rent if is_rent else trade
         item = make(dealYear=month[:4], dealMonth=str(int(month[4:])))
-        if name != "aptNm":
-            item.pop("aptSeq", None)
-            item[name] = item.pop("aptNm")
         return 200, xml([item])
 
 
@@ -186,25 +182,6 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(set(deals), set("badfpxr"))
         self.assertEqual(deals["d"][:2], [5, 36])
 
-    def test_other_types_wait_for_approval_then_start(self):
-        fake = FakeApi()
-        with mock.patch.object(collect, "PHASES", [("apt", ["11"]), ("offi", ["11"])]):
-            closed = self.run_collect(lambda url: fake(url) if "Apt" in url else (403, b"Forbidden"))
-            self.assertEqual(closed, collect.LATER)
-            build.build(self.store, self.out, NOW, **QUIET)
-            self.assertEqual(set(self.read("meta.json")["coverage"]), {"apt"})
-            self.assertEqual(self.run_collect(fake), collect.DONE)
-        build.build(self.store, self.out, NOW, **QUIET)
-        self.assertEqual(set(self.read("meta.json")["coverage"]), {"apt", "offi"})
-        offi, = self.read("complexes/offi/11110.json")["complexes"]
-        self.assertTrue(offi["id"].startswith("11110-o"))
-        self.assertEqual(offi["type"], "offi")
-        self.assertEqual(len(self.read("summary/offi/11.json")["rows"]), 2)
-        # The fake 아파트 and 오피스텔 deals share one lot, so that 아파트 is marked as mixed.
-        apt, = self.read("complexes/11110.json")["complexes"]
-        self.assertTrue(apt["mixed"])
-        self.assertEqual(len(self.read("deals/offi/rent/11140/2025.json")["r"]), 12)
-
     def test_scattered_failures_do_not_stop_an_api(self):
         fake, seen = FakeApi(), set()
 
@@ -224,19 +201,11 @@ class PipelineTest(unittest.TestCase):
 
         self.assertEqual(self.run_collect(flaky), collect.LATER)
 
-    def test_one_type_only(self):
-        fake = FakeApi()
-        with mock.patch.object(collect, "PHASES", [("apt", ["11"]), ("offi", ["11"])]):
-            collect.collect(api.Client("k", fake), self.store, TODAY, home="offi", **QUIET)
-        self.assertTrue(list(self.store.read(("offi", "rent"), "11", 2025)))
-        self.assertFalse(list(self.store.read(("apt", "rent"), "11", 2025)))
-
     def test_phases_cover_everything_once(self):
         pairs = [(kind, sido) for kind, sidos in PHASES for sido in sidos]
         self.assertEqual(len(pairs), len(set(pairs)))
         self.assertEqual({k for k, _ in pairs}, {k for k, _ in api.SERVICES})
         self.assertEqual({s for k, s in pairs if k == "apt"}, {"11", "41", "28"})
-        self.assertEqual({s for k, s in pairs if k == "offi"}, {"11"})
 
     def test_nothing_to_publish(self):
         self.assertFalse(build.build(self.store, self.out, NOW, **QUIET))

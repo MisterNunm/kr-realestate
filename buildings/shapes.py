@@ -18,7 +18,7 @@ from .regions import SIDO, group
 # Column names of the file: 고유번호 (PNU), 법정동명, 건축물용도명, 사용승인일, 건물명, 동명, 지상층수
 PNU, DONG, USE, DAY, SITE, NAME, FLOORS = "A2", "A4", "A9", "A13", "A24", "A25", "A26"
 NOT_LIVED_IN = re.compile("경비|관리|상가|주차|기계|전기|노인|경로|유치원|어린이|보육|커뮤니티|복리|부대|근린|주민|정화|펌프|창고|문주")
-HOMES = ("공동주택", "아파트"), ("업무시설", "오피스텔")
+HOMES = ("공동주택", "아파트")
 
 
 def lot_of(pnu):
@@ -78,14 +78,8 @@ def add_siblings(out, records, siblings):
 
 
 def wanted_lots(records):
-    """Map each lot to True for 오피스텔, False when 아파트 is present on mixed-use lots."""
-    apts = {(group(r["region"]), r["dong"], r["jibun"]) for r in records if r["jibun"] and r["type"] == "apt"}
-    wanted = {}
-    for r in records:
-        if r["jibun"]:
-            key = group(r["region"]), r["dong"], r["jibun"]
-            wanted[key] = False if key in apts else (wanted.get(key, False) or r["type"] == "offi")
-    return wanted
+    """Set of lots containing 아파트 records."""
+    return {(group(r["region"]), r["dong"], r["jibun"]) for r in records if r["jibun"] and r["type"] == "apt"}
 
 
 def site_centres(paths, records):
@@ -129,7 +123,7 @@ def site_centres(paths, records):
                             lng, lat = to_wgs(spot.x, spot.y)
                             siblings[(*key[:2], name)].append((jibun, int(str(row[DAY])[:4]), (lat, lng)))
                 if key and key in wanted:
-                    home = any(word in str(row[USE]) for word in HOMES[wanted[key]])
+                    home = any(word in str(row[USE]) for word in HOMES)
                     lots[key][home].append(building)
                 if key and row[SITE] and (not row[USE] or "공동주택" in str(row[USE])):  # 파크리오 has no use
                     name = (*key[:2], norm(re.sub(r"\s+\S*\d동$", "", str(row[SITE]))))

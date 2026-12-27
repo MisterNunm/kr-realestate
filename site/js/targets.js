@@ -1,11 +1,11 @@
 // The 가격별 검색 tab: 지역 x 가격대, from real 매매 or 전세 deals of the last 12 months. No score of our own.
 import { $, foldFilters, h } from './dom.js';
 import { AREAS, commuteTo, findStation, nearestStation, tripTime } from './filter.js';
-import { areaShort, count, DEAL_NAMES, distance, households, money, nameOf, NONE, perUnit, schoolName, TYPE_NAMES } from './format.js';
+import { areaShort, count, DEAL_NAMES, distance, households, money, nameOf, NONE, perUnit, schoolName } from './format.js';
 import { bandOf, BANDS, groupOf, groupsOf } from './groups.js';
 
 export const TARGET_DEFAULTS = {
-  type: 'apt', deal: 'trade', sido: '서울', group: '', band: '', gu: '', area: '', built: '', units: '', parking: '', station: '', deals: '', dest: '', mins: '', order: 'deals',
+  deal: 'trade', sido: '서울', group: '', band: '', gu: '', area: '', built: '', units: '', parking: '', station: '', deals: '', dest: '', mins: '', order: 'deals',
 };
 const PAGE = 50;
 const NOTES = {
@@ -16,7 +16,7 @@ const NOTE = '면적에 따라 한 단지가 여러 가격대에 들어갈 수 �
 
 /**
  * One entry per building and price range, holding its areas whose 12-month median price (매매, or 전세 with `f.deal` jeonse) is in that range.
- * A building with an unknown value never passes a filter on that value.
+ * A building with an unknown value never passes a filter on that value. Those left out solely for missing 세대수 or 주차 are counted in `hits.blank`.
  */
 export function targets(rows, complexesByRegion, f, rail = null, rangeOf = bandOf) {
   const area = AREAS[f.area];
@@ -44,9 +44,13 @@ export function targets(rows, complexesByRegion, f, rail = null, rangeOf = bandO
     hit.low = Math.min(hit.low, price);
     if (date > hit.date) { hit.date = date; hit.last = last; hit.lastArea = m2; }
   }
-  const hits = [...found.values()].filter((x) => x.n >= (+f.deals || 1));
+  const all = [...found.values()].filter((x) => x.n >= (+f.deals || 1));
+  const blank = new Set(all.filter((x) => x.blank).map((x) => x.key));
+  const hits = all.filter((x) => !x.blank);
   for (const x of hits) x.rows.sort((a, b) => b.n - a.n || a.m2 - b.m2);
-  return hits.sort(ORDERS[f.order] ?? ORDERS.deals);
+  hits.sort(ORDERS[f.order] ?? ORDERS.deals);
+  hits.blank = blank.size;
+  return hits;
 }
 
 /** Values of a building that the filters and the list share, or null when a filter rejects it. */
@@ -55,12 +59,13 @@ function facts(c, f, rail, dest) {
   const near = rail || c.commute?.nearest_stations ? nearestStation(c, rail) : null;
   const cars = perUnit(c.parking);
   if (f.built && !(c.built >= +f.built)) return null;
-  if (f.units && !(units >= +f.units)) return null;
-  if (f.parking && !(cars >= +f.parking)) return null;
+  if (f.units && units != null && units < +f.units) return null;
+  if (f.parking && cars != null && cars < +f.parking) return null;
   if (f.station && !(near && near.m <= +f.station)) return null;
   const trip = dest >= 0 ? commuteTo(c, rail, dest) : null;
   if (f.dest && f.mins && !(trip && trip.total <= +f.mins)) return null;
-  return { units, near, cars, trip };
+  const blank = !!(f.units && units == null) || !!(f.parking && cars == null);
+  return { units, near, cars, trip, blank };
 }
 
 // Unknown values go last, whichever way the list is sorted.
@@ -105,7 +110,7 @@ export function createTargets({ load, getRail, onOpen, onChange }) {
     $('t-status').textContent = '불러오는 중';
     let next;
     try {
-      next = await load(f.sido, f.type);
+      next = await load(f.sido, 'apt');
       if (f.dest) rail = await getRail();
     } catch {
       if (id !== run) return;
@@ -127,7 +132,7 @@ export function createTargets({ load, getRail, onOpen, onChange }) {
     const unknown = f.dest && findStation(rail, f.dest) < 0;
     $('t-status').textContent = unknown ? `"${f.dest}" 역을 찾을 수 없습니다. 목록에서 골라 주세요.`
       : f.dest && !f.mins ? '통근 시간까지 고르면 그 시간 안의 단지만 셉니다.' : '칸을 누르면 아래에 단지 목록이 나옵니다.';
-    if (missing.length) $('t-status').append(` ${f.sido} ${TYPE_NAMES[f.type]}: ${missing.join(', ')} 자료가 없어 그 조건을 쓸 수 없습니다.`);
+    if (missing.length) $('t-status').append(` ${f.sido} 아파트: ${missing.join(', ')} 자료가 없어 그 조건을 쓸 수 없습니다.`);
     drawGrid();
     drawList();
   }
@@ -238,21 +243,20 @@ export function createTargets({ load, getRail, onOpen, onChange }) {
     }, e.target.name === 'dest' ? 300 : 0);
   });
   form.addEventListener('submit', (e) => e.preventDefault());
-  form.addEventListener('reset', (e) => { e.preventDefault(); clearTimeout(timer); f = { ...TARGET_DEFAULTS, type: f.type, deal: f.deal, sido: f.sido }; refresh(); });
+  form.addEventListener('reset', (e) => { e.preventDefault(); clearTimeout(timer); f = { ...TARGET_DEFAULTS, deal: f.deal, sido: f.sido }; refresh(); });
   $('t-order').addEventListener('change', () => { f = { ...f, order: $('t-order').value }; select(); drawList(); onChange(); });
   $('t-gu').addEventListener('change', () => { f = { ...f, gu: $('t-gu').value }; limit = PAGE; drawList(); onChange(); });
   $('t-more').addEventListener('click', () => { limit += PAGE; drawList(); });
 
   return {
     refresh,
-    type: () => f.type,
+    type: () => 'apt',
     deal: () => f.deal,
     dest: () => f.dest,
     params: () => Object.fromEntries(Object.entries(f).filter(([k, v]) => v !== TARGET_DEFAULTS[k])),
     restore(p) {
       f = { ...TARGET_DEFAULTS };
       for (const k of Object.keys(f)) if (p.has(k)) f[k] = p.get(k);
-      if (!TYPE_NAMES[f.type]) f.type = TARGET_DEFAULTS.type;
       if (!NOTES[f.deal]) f.deal = TARGET_DEFAULTS.deal;
       if (!BANDS[f.band]) f.band = f.group = '';
     },

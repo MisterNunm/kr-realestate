@@ -113,14 +113,14 @@ class Matching(unittest.TestCase):
         self.assertEqual(enrich.households(records[0])["other"], {"total": 200, "source": match.SEOUL})
         self.assertIsNone(second["parking"])
 
-    def test_deal_counts_keep_types_apart(self):
+    def test_deal_counts_read_summary_tables(self):
         table = {"cols": ["region", "complex", "sale_n12", "sale_avg"], "rows": [["11590", 0, 3, 9]]}
         with tempfile.TemporaryDirectory() as folder:
-            for path in ("apt.json", "apt/11.json", "offi/11.json"):
+            for path in ("apt.json", "apt/11.json"):
                 os.makedirs(os.path.dirname(f"{folder}/summary/{path}"), exist_ok=True)
                 with open(f"{folder}/summary/{path}", "w") as file:
                     json.dump(table, file)
-            self.assertEqual(enrich.deal_counts(folder), {("apt", "11590", 0): 3, ("offi", "11590", 0): 3})
+            self.assertEqual(enrich.deal_counts(folder), {("apt", "11590", 0): 3})
 
     def test_index_disambiguation(self):
         def rec(source_id, dong, jibun, names, built=2020, units=500):
@@ -177,6 +177,25 @@ class Matching(unittest.TestCase):
         self.assertEqual(index.find("11350", q("가상동", "50", "재건축단지", 2025))["built"], 2025)
         self.assertEqual(index.find("11350", q("가상동", "50", "재건축단지", 1985))["built"], 1985)
 
+    def test_index_disambiguation_sibling_tokens(self):
+        def rec(source_id, dong, jibun, names, built=1996, units=500):
+            return {"source_id": source_id, "region": "41281", "dong": dong, "jibun": jibun,
+                    "type": "apt", "names": names, "built": built, "units": units}
+
+        records = [
+            rec("id-sungwon", "개포동", "12", ["성원대치2단지일반분양(11개동)", "대치,대청 아파트"], 1992, 1753),
+            rec("id-samik", "개포동", "12", ["삼익대청아파트301동~306동", "대치,대청 아파트"], 1992, 822),
+            rec("id-life", "화정동", "851", ["달빛마을2단지(라이프)", "달빛마을"], 1996, 1391),
+            rec("id-buyoung", "화정동", "851", ["달빛마을2단지(부영)", "달빛마을"], 1996, 1391),
+            rec("id-sk1", "공덕동", "479", ["공덕SK리더스뷰", "공덕SK리더스뷰 1단지"], 2021, 306),
+            rec("id-sk2", "공덕동", "479", ["공덕SK리더스뷰", "공덕SK리더스뷰 2단지"], 2021, 166),
+        ]
+        index = enrich.Index(records)
+        q = lambda dong, jibun, name, built: {"type": "apt", "dong": dong, "jibun": jibun, "name": name, "built": built}
+        self.assertEqual(index.find("41281", q("개포동", "12", "성원대치2단지아파트", 1992))["source_id"], "id-sungwon")
+        self.assertEqual(index.find("41281", q("화정동", "851", "달빛(라이프)2", 1996))["source_id"], "id-life")
+        self.assertIsNone(index.find("41281", q("공덕동", "479", "공덕SK리더스뷰", 2021)))
+
 
 @unittest.skipUnless(importlib.util.find_spec("shapefile"), "needs buildings/requirements.txt")
 class Shapes(unittest.TestCase):
@@ -229,20 +248,12 @@ class Shapes(unittest.TestCase):
 
 
 class ShapesUnit(unittest.TestCase):
-    def test_wanted_lots_apt_precedence(self):
+    def test_wanted_lots_keeps_apt_only(self):
         apt = {"region": "11590", "dong": "가상동", "jibun": "10", "type": "apt"}
-        offi = {"region": "11590", "dong": "가상동", "jibun": "10", "type": "offi"}
-        offi_only = {"region": "11590", "dong": "가상동", "jibun": "11", "type": "offi"}
         villa = {"region": "11590", "dong": "가상동", "jibun": "12", "type": "villa"}
-        offi_with_villa = {"region": "11590", "dong": "가상동", "jibun": "12", "type": "offi"}
         no_lot = {"region": "11590", "dong": "가상동", "jibun": None, "type": "apt"}
-
-        for mixed in ([apt, offi], [offi, apt]):
-            got = shapes.wanted_lots([*mixed, offi_only, villa, offi_with_villa, no_lot])
-            self.assertFalse(got[("11590", "가상동", "10")])
-            self.assertTrue(got[("11590", "가상동", "11")])
-            self.assertTrue(got[("11590", "가상동", "12")])
-            self.assertEqual(len(got), 3)
+        got = shapes.wanted_lots([apt, villa, no_lot])
+        self.assertEqual(got, {("11590", "가상동", "10")})
 
 
 class Points(unittest.TestCase):
@@ -292,18 +303,26 @@ class Deals(unittest.TestCase):
             "roadnm": "난계로29길 55", "roadnmbonbun": "00055", "roadnmbubun": "00000"}), "난계로29길 55")
         self.assertIsNone(deals.road_address({"roadnm": ""}))
 
-    def test_one_record_per_lot(self):
-        known = [{"region": "11590", "dong": "가상동", "bjd": "1159010500"}]
-        item = {"umdNm": "가상동", "jibun": "7", "offiNm": "하나 타워", "buildYear": "2010"}
+    def test_update_bjd_for_reorganized_codes(self):
         with tempfile.TemporaryDirectory() as folder:
-            enrich.save(f"{folder}/offi-rent-11-2026.jsonl.gz", [{"region": "11590", "month": "202601", "items": [
-                item, item, {**item, "offiNm": "하나타워(주상복합)"}, {**item, "jibun": ""}]}])
-            records = deals.offi(folder, known)
-        self.assertEqual(len(records), 1)
-        self.assertEqual(records[0]["names"], ["하나 타워", "하나타워(주상복합)"])
-        self.assertEqual(api.lot_params(records[0])["bjdongCd"], "10500")
-        self.assertIsNotNone(enrich.Index(records).find("11590", {
-            "type": "offi", "dong": "가상동", "jibun": "7", "name": "하나타워", "built": 2010}))
+            enrich.save(f"{folder}/apt-trade-41-2026.jsonl.gz", [{"region": "41595", "month": "202607", "items": [
+                {"sggCd": "41595", "umdCd": "10300", "umdNm": "능동", "jibun": "10"},
+                {"sggCd": "41597", "umdCd": "10100", "umdNm": "능동", "jibun": "20"},
+                {"sggCd": "41590", "umdCd": "10100", "umdNm": "능동", "jibun": "30"},  # old code ignored
+            ]}])
+            by_lot, by_dong = deals.current_bjd(folder, "apt-trade-*-2026")
+        records = [
+            {"region": "41595", "dong": "능동", "jibun": "10", "bjd": "4159010100"},  # lot resolves ambiguous 능동
+            {"region": "41597", "dong": "능동", "jibun": "20", "bjd": "4159010100"},  # lot resolves ambiguous 능동
+            {"region": "41595", "dong": "능동", "jibun": "99", "bjd": "4159010100"},  # ambiguous dong stays unchanged
+            {"region": "28275", "dong": "가정동", "jibun": "5", "bjd": "2826010800"},  # resolved via kapt_listed
+            {"region": "11590", "dong": "가상동", "jibun": "1", "bjd": "1159010500"},  # untouched
+        ]
+        kapt_listed = [{"bjdCode": "2827510600", "as3": "가정동", "as4": ""}]
+        self.assertEqual(deals.update_bjd(records, by_lot, by_dong, kapt_listed), 3)
+        self.assertEqual([r["bjd"] for r in records], [
+            "4159510300", "4159710100", "4159010100", "2827510600", "1159010500",
+        ])
 
     def test_new_apartments_skips_ambiguous_known_lots(self):
         row1 = {**id_row("a", "서울특별시 동작구 가상동 10", "쌍둥이", "가상로 10", built="2021-01-01"),
@@ -360,6 +379,56 @@ class Api(unittest.TestCase):
         self.assertEqual(records[0]["parking"], {
             "total": 110, "above": 20, "below": 90, "units": 100, "source": "K-apt"})
         self.assertIsNone(records[1]["parking"])
+
+    def test_apply_kapt_uses_kapt_base_units(self):
+        records = [
+            {"kapt": "A1", "units": None, "parking": None, "names": []},
+            {"kapt": "A2", "units": 400, "units_from": {"source": "ID", "date": None},
+             "parking": {"total": 1200, "units": 400, "source": "서울시 공동주택 아파트 정보"}, "names": []},
+        ]
+        cache = {"A1": {"kaptdPcnt": "10", "kaptdPcntu": "290"}, "A2": {"kaptdPcnt": "100", "kaptdPcntu": "1100"}}
+        bases = {"A1": {"kaptdaCnt": 250.0}, "A2": {"kaptdaCnt": 1000.0}}
+        api.apply_kapt(records, cache, bases)
+        self.assertEqual(records[0]["units"], 250)
+        self.assertEqual(records[0]["units_from"], {"source": "K-apt", "date": None})
+        self.assertEqual(records[0]["parking"]["units"], 250)
+        self.assertEqual(records[1]["parking"]["units"], 1000)
+        self.assertEqual(enrich.households(records[1])["other"], {"total": 1000, "source": "K-apt"})
+
+    def test_register_spaces_dedup_repeated_site_total(self):
+        # 7 identical residential rows totaling 12,705 for 1,076 units -> repeated site total 1,815.
+        dup_title = [{"hhldCnt": 150, "mainPurpsCdNm": "공동주택", "indrAutoUtcnt": 765, "oudrAutoUtcnt": 1050}
+                     for _ in range(7)]
+        self.assertEqual(api.register_spaces([], dup_title, units=1076), 1815)
+        # Valid per-building sum (10 + 10 = 20 for 20 units) stays summed.
+        normal_title = [{"hhldCnt": 10, "mainPurpsCdNm": "공동주택", "indrAutoUtcnt": 10} for _ in range(2)]
+        self.assertEqual(api.register_spaces([], normal_title, units=20), 20)
+        # Mixed with a small commercial row (hhldCnt=0) still dedups identical residential rows.
+        with_shop = dup_title + [{"hhldCnt": 0, "mainPurpsCdNm": "근린생활시설", "oudrAutoUtcnt": 4}]
+        self.assertEqual(api.register_spaces([], with_shop, units=1076), 1815)
+
+    def test_apply_register_shared_apt_lots(self):
+        # Case 1: one peer has combined K-apt/Seoul parking covering the whole lot.
+        p1 = {"bjd": "1171011100", "jibun": "89", "type": "apt", "units": 2000,
+              "parking": {"total": 5000, "above": 1800, "below": 3200, "units": 5000, "source": "K-apt"}}
+        p2 = {"bjd": "1171011100", "jibun": "89", "type": "apt", "units": 1500, "parking": None}
+        p3 = {"bjd": "1171011100", "jibun": "89", "type": "apt", "units": 1500, "parking": None}
+        # Case 2: no peer has parking, register hhldCnt matches sum of apt units.
+        r1 = {"bjd": "4111710100", "jibun": "10", "type": "apt", "units": 600, "parking": None}
+        r2 = {"bjd": "4111710100", "jibun": "10", "type": "apt", "units": 600, "parking": None}
+        # Shared with a villa: must still be skipped.
+        v1 = {"bjd": "1159010500", "jibun": "2", "type": "apt", "units": 80, "parking": None}
+        v2 = {"bjd": "1159010500", "jibun": "2", "type": "villa", "units": 10, "parking": None}
+        cache = {
+            "41117 10100 0 0010 0000": [[{"hhldCnt": 1200, "totPkngCnt": 1500}], []],
+            "11590 10500 0 0002 0000": [[{"hhldCnt": 90, "totPkngCnt": 90}], []],
+        }
+        api.apply_register([p1, p2, p3, r1, r2, v1, v2], cache)
+        self.assertEqual(p2["parking"], p1["parking"])
+        self.assertEqual(p3["parking"], p1["parking"])
+        self.assertEqual(r1["parking"], {"total": 1500, "above": None, "below": None, "units": 1200, "source": "건축물대장"})
+        self.assertEqual(r2["parking"], r1["parking"])
+        self.assertIsNone(v1["parking"])
 
     def test_one_failed_sample_does_not_stop_the_run(self):
         for working, expected in ({"kapt_base"}, True), (set(), False):

@@ -27,7 +27,7 @@ export function make(out, { enriched = true } = {}) {
       const areas = [59.97, 84.99, 114.5].slice(0, int(1, 3));
       const known = enriched && i % 5 !== 0; // some buildings stay without extra data
       return {
-        id: `${r.code}-${i}`, type: 'apt', ...(i % 7 === 3 && { mixed: true }), name: `테스트단지 ${r.name[2]}${i + 1}`, dong: `시험${(i % 4) + 1}동`, jibun: `${i + 1}`,
+        id: `${r.code}-${i}`, type: 'apt', name: `테스트단지 ${r.name[2]}${i + 1}`, dong: `시험${(i % 4) + 1}동`, jibun: `${i + 1}`,
         lat: known ? r.center[0] + (rnd() - 0.5) * 0.03 : null, lng: known ? r.center[1] + (rnd() - 0.5) * 0.04 : null,
         built: int(1985, 2024), areas, units: { total: int(200, 700), source: '시험 자료', date: '2026-12-01', ...(i % 6 === 4 && { other: { total: 999, source: '다른 시험 자료' } }) }, ...(known && { point: i % 4 ? 'official' : 'shop' }), ...(known && i % 11 === 1 && { approx: true }), ...(known && { supply: areas.map((m) => +(m * 1.32).toFixed(2)) }),
         parking: known ? { total: int(200, 900), above: null, below: int(100, 200), units: int(200, 700), source: '시험 자료' } : null,
@@ -84,18 +84,9 @@ export function make(out, { enriched = true } = {}) {
   // As in the real build, not every region has a centre.
   write('regions.json', { regions: all.map((r, i) => (i === 0 ? r : { ...r, center: null })) });
   write('summary/apt/99.json', { cols, rows });
-  // 오피스텔: one small region, partly without a name.
-  const complexes = Array.from({ length: 5 }, (_, i) => ({ id: `99001-offi${i}`, type: 'offi', name: i % 2 ? null : `테스트오피스텔 ${i + 1}`,
-    dong: '시험1동', jibun: `${i + 1}-1`, lat: null, lng: null, built: 2015, areas: [29.5], parking: null, school: null, commute: null, road: null }));
-  write(`complexes/offi/99001.json`, { complexes });
-  write(`summary/offi/99.json`, { cols, rows: complexes.map((_, b) => ['99001', b, 0, 20000 + b * 1000, '2026-03-01', 20000 + b * 1000, 1, ...Array(10).fill(null)]) });
-  const f = { b: [0, 1, 2, 3, 4], a: [0, 0, 0, 0, 0], d: [60, 60, 60, 60, 60], f: [2, -1, 3, 4, 5], p: [20000, 21000, 22000, 23000, 24000], x: [0, 0, 0, 0, 0] };
-  write(`deals/offi/trade/99001/2026.json`, f);
-  write(`deals/offi/rent/99001/2026.json`, { b: [], a: [], d: [], f: [], p: [], x: [], r: [] });
-  const one = { 99001: { from: '2026-01', to: '2026-12', trade: 5, rent: 0 } };
   if (enriched) write('commute/rail.json', { basis: '시험 자료이며 실제 소요 시간이 아닙니다.',
     stations_basis: '시험 자료, 2026-12-01 기준', stations: names.map((name, i) => ({ name, lat: 37.5 + i * 0.02, lng: 127.04, lines: [{ name: '시험선', peak: 4, offpeak: null }] })),
     estimated: names.map((_, i) => (i === 0 ? [] : [0])),
     minutes: names.map((_, i) => names.map((_, j) => (i === j ? 0 : Math.abs(i - j) * 9))) });
-  write('meta.json', { built_at: '2026-12-23T00:00:00Z', fixture: true, coverage: { apt: coverage, offi: one } });
+  write('meta.json', { built_at: '2026-12-23T00:00:00Z', fixture: true, coverage: { apt: coverage } });
 }

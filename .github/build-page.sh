@@ -4,7 +4,7 @@ set -e
 mkdir -p raw
 count=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.tag_name == "raw-data") | .assets[]] | length')
 if [ "$count" != 0 ]; then
-  gh release download raw-data --dir raw --pattern "*.jsonl.gz"
+  gh release download raw-data --dir raw --pattern "apt-*.jsonl.gz" --pattern "buildings*.jsonl.gz"
   gh release download raw-data --dir raw --pattern "commute-*.json.gz" || echo "::notice::No commute data yet"
 fi
 python3 -m collector build

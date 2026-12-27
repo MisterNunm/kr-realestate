@@ -55,7 +55,7 @@ test('평형 only when 공급면적 is known, address for a building without a n
   assert.equal(supplyName(112.4), '34평형');
   assert.equal(supplyName(null), null);
   assert.equal(nameOf({ name: null, dong: '시험동', jibun: '12-3' }), '시험동 12-3');
-  assert.equal(nameOf({ name: '시험오피스텔', dong: '시험동', jibun: '12-3' }), '시험오피스텔');
+  assert.equal(nameOf({ name: '시험아파트', dong: '시험동', jibun: '12-3' }), '시험아파트');
   assert.equal(nameOf({ name: '(12-3)', dong: '시험동', jibun: '12-3' }), '시험동 12-3');
   assert.equal(nameOf({ name: '.', dong: '시험동', jibun: '12-3' }), '시험동 12-3');
 });
@@ -243,6 +243,34 @@ test('가격별 검색: one entry per building and range, from 12-month medians 
   assert.deepEqual(go({ order: 'units' }).at(-1)[0], '1/1');
   rows.push({ region: '1', b: 1, a: 0, jeonse_med12: 48000, jeonse_n12: 3, jeonse_last: 50000, jeonse_last_date: '2026-11-01' });
   assert.deepEqual(go({ deal: 'jeonse' }), [['1/1', 0, 3, 48000]]);
+});
+
+test('가격별 검색: blank counts only qualifying 12-month traded buildings missing 세대수 or 주차', () => {
+  const list = [
+    c({ areas: [84], built: 2015, units: { total: 500 }, parking: { total: 600, units: 500 } }), // 0: passes
+    c({ areas: [84], built: 2015, units: { total: 500 }, parking: null }), // 1: missing parking only
+    c({ areas: [84], built: 2015, units: null, parking: null }), // 2: missing both (2 deals)
+    c({ areas: [84], built: 2015, units: { total: 100 }, parking: null }), // 3: fails known units >= 300
+    c({ areas: [84], built: 2005, units: null, parking: null }), // 4: fails built >= 2010
+    c({ areas: [59], built: 2015, units: null, parking: null }), // 5: fails area filter
+    c({ areas: [84], built: 2015, units: null, parking: null }), // 6: fails deals >= 3
+    c({ areas: [84], built: 2015, units: null, parking: null }), // 7: no 12m trade
+  ];
+  const t = (b, n, med = 60000) => ({ region: '1', b, a: 0, trade_med12: med, trade_n12: n, trade_last: med, trade_last_date: '2026-10-01' });
+  const rows = [t(0, 4), t(1, 4), t(2, 3), t(3, 4), t(4, 4), t(5, 4), t(6, 1), t(7, 0, null)];
+  const map = new Map([['1', list]]);
+  const got = targets(rows, map, { ...TARGET_DEFAULTS, units: '300', parking: '1', built: '2010', area: 'm', deals: '3' });
+  assert.deepEqual(got.map((x) => x.key), ['1/0']);
+  assert.equal(got.blank, 2);
+  // With two price bands on the same missing building, blank still counts unique buildings.
+  const twoBands = [
+    c({ areas: [59, 84], built: 2015, units: null, parking: null }),
+  ];
+  const twoRows = [
+    { region: '1', b: 0, a: 0, trade_med12: 40000, trade_n12: 2, trade_last: 40000, trade_last_date: '2026-10-01' },
+    { region: '1', b: 0, a: 1, trade_med12: 80000, trade_n12: 2, trade_last: 80000, trade_last_date: '2026-10-01' },
+  ];
+  assert.equal(targets(twoRows, new Map([['1', twoBands]]), { ...TARGET_DEFAULTS, units: '300' }).blank, 1);
 });
 
 test('a 단지 split between schools says so, with its 동', () => {

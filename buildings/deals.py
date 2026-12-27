@@ -9,7 +9,7 @@ from collector.api import NAME_FIELD
 
 from .enrich import Index
 from .match import norm, number
-from .regions import group
+from .regions import OLD, group
 
 Building = collections.namedtuple("Building", "region dong jibun name built road")
 
@@ -36,6 +36,47 @@ def read(folder, kind, *patterns):
     return buildings
 
 
+def current_bjd(folder, *patterns):
+    """Read current 10-digit 법정동 codes from trade deals (excluding replaced 2026 codes)."""
+    by_lot, by_dong = {}, collections.defaultdict(set)
+    for path in sorted(p for pattern in patterns for p in glob.glob(f"{folder}/{pattern}.jsonl.gz")):
+        with gzip.open(path, "rt", encoding="utf-8") as file:
+            for month in map(json.loads, file):
+                for item in month["items"]:
+                    sgg, umd, dong = item.get("sggCd") or "", item.get("umdCd") or "", item.get("umdNm") or ""
+                    if len(sgg) == 5 and len(umd) == 5 and dong and sgg not in OLD:
+                        code = sgg + umd
+                        place = group(sgg), dong
+                        by_dong[place].add(code)
+                        if item.get("jibun"):
+                            by_lot[*place, item["jibun"]] = code
+    return by_lot, by_dong
+
+
+def update_bjd(records, by_lot, by_dong, kapt_listed=()):
+    """Replace pre-2026 bjd codes in records using deal lot/dong maps and K-apt list codes."""
+    merged_dong = {place: set(codes) for place, codes in by_dong.items()}
+    for item in kapt_listed:
+        code = str(item.get("bjdCode") or "")
+        dong = " ".join(filter(None, (item.get("as3"), item.get("as4"))))
+        if len(code) == 10 and dong and code[:5] not in OLD:
+            merged_dong.setdefault((group(code[:5]), dong), set()).add(code)
+    updated = 0
+    for record in records:
+        if (record.get("bjd") or "")[:5] not in OLD:
+            continue
+        place = group(record["region"]), record["dong"]
+        new_bjd = by_lot.get((*place, record["jibun"])) if record.get("jibun") else None
+        if not new_bjd:
+            codes = merged_dong.get(place)
+            if codes and len(codes) == 1:
+                new_bjd = next(iter(codes))
+        if new_bjd:
+            record["bjd"] = new_bjd
+            updated += 1
+    return updated
+
+
 def records(buildings, kind, known, key):
     """One record per key(name) and lot. `known` records supply the 법정동코드 of each 동."""
     codes = {(group(r["region"]), r["dong"]): r["bjd"] for r in known if r["bjd"]}
@@ -53,11 +94,6 @@ def records(buildings, kind, known, key):
         "names": [name for name, _ in names.most_common()], "built": years.most_common(1)[0][0],
         "units": None, "lat": None, "lng": None, "parking": None, "school": None,
     } for (region, dong, jibun, _), (names, years, roads) in sorted(found.items(), key=lambda pair: pair[0])]
-
-
-def offi(folder, known):
-    """오피스텔 have no public list at all. The names vary, so one record per lot."""
-    return records(read(folder, "offi", "offi-*"), "offi", known, lambda name: "")
 
 
 def new_apartments(buildings, known):

@@ -5,6 +5,7 @@ import glob
 import gzip
 import json
 import os
+import re
 import statistics
 
 from .match import SEOUL, norm
@@ -58,6 +59,8 @@ class Index:
         """Same lot plus name or build year, else the same 동 and name. Never a guess."""
         raw_name = complex_["name"] or ""
         name, built, rental = norm(raw_name), complex_["built"], "임대" in raw_name
+        parens = [norm(p) for p in re.findall(r"\(([^)]+)\)", raw_name)
+                  if re.search(r"[가-힣]", p) and not re.search(r"동|단지|차|임대|아파트", p)]
         for found in self._candidates(region, complex_):
             if len(found) > 1 and built:
                 by_year = [r for r in found if record_year(r, built)]
@@ -75,6 +78,16 @@ class Index:
                 primary = [r for r in found if r.get("names") and norm(r["names"][0]) == name]
                 if primary:
                     found = primary
+            if len(found) > 1 and name:
+                sub = [r for r in found if r.get("names") and (
+                    (len(name) >= 3 and name in norm(r["names"][0])) or
+                    (len(norm(r["names"][0])) >= 3 and norm(r["names"][0]) in name))]
+                if len(sub) == 1:
+                    found = sub
+            if len(found) > 1 and parens:
+                by_paren = [r for r in found if r.get("names") and all(p in norm(r["names"][0]) for p in parens)]
+                if len(by_paren) == 1:
+                    found = by_paren
             if len(found) == 1:
                 return found[0]
         return None
@@ -105,7 +118,7 @@ def households(record):
     out = {"total": record["units"], **record["units_from"]}
     second = (record["parking"] or {}).get("units")
     if second and not 0.95 <= second / record["units"] <= 1.05:
-        out["other"] = {"total": second, "source": SEOUL}
+        out["other"] = {"total": second, "source": record["parking"].get("source") or SEOUL}
     return out
 
 

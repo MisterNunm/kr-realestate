@@ -49,9 +49,9 @@ jobs:
           mkdir -p deals
           year=$(TZ=Asia/Seoul date +%Y)
           prev=$((year - 1))
-          gh release download raw-data --dir deals --pattern "apt-*-$year.jsonl.gz" --pattern "offi-*-$year.jsonl.gz" || true
+          gh release download raw-data --dir deals --pattern "apt-*-$year.jsonl.gz" || true
           if [ -z "$(ls -A deals)" ]; then
-            gh release download raw-data --dir deals --pattern "apt-*-$prev.jsonl.gz" --pattern "offi-*-$prev.jsonl.gz" || true
+            gh release download raw-data --dir deals --pattern "apt-*-$prev.jsonl.gz" || true
           fi
           if [ -n "$(ls -A deals)" ]; then
             python3 -m collector build --raw deals | tail -1
