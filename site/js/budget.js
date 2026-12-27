@@ -111,15 +111,20 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
       const el = form.elements[k];
       if (el.type === 'checkbox') el.checked = !!m[k]; else el.value = m[k];
     }
+    form.elements.first.disabled = form.elements.modest.disabled = m.buyer !== 'none';
     $('b-target').textContent = target ? `목표 단지: ${target.name} ${areaShort(target.m2)}. 집값은 12개월 중앙값입니다.` : '';
     $('b-target').hidden = !target;
     $('b-rate').replaceChildren(`${AVERAGE.month} 은행 신규 주택담보대출 평균: 전체 ${AVERAGE.all.toFixed(2)}%, 고정형 ${AVERAGE.fixed.toFixed(2)}%, 변동형 ${AVERAGE.variable.toFixed(2)}%. `,
     h('a', { href: AVERAGE.source, target: '_blank', rel: 'noopener' }, AVERAGE.published ? `한국은행 ${AVERAGE.published} 발표 (헤럴드경제)` : '한국은행 경제통계시스템'));
     form.elements.rate.placeholder = `평균 ${averageRate(m.type).toFixed(2)}`;
+    const offi = housing === 'offi';
+    filters.elements.units.disabled = offi;
+    if (offi) f.units = '';
     for (const k of SHARED) filters.elements[k].value = f[k];
     $('b-order').value = f.order;
     filters.elements.housing.value = housing;
-    $('b-find').disabled = housing === 'offi';
+    $('b-find').disabled = offi;
+    if (offi) $('b-found').replaceChildren();
     $('b-housing').textContent = {
       pure: '같은 지번에 오피스텔 거래가 있는 단지를 뺍니다. 오피스텔 거래 자료가 있는 서울만 가려낼 수 있어, 경기와 인천은 모두 남습니다. 국토교통부 신고 기준으로 아파트인 단지도 주상복합이면 빠질 수 있습니다.',
       offi: '오피스텔은 대출과 세금 규칙이 아파트와 달라 위의 대출 계산을 적용하지 않았습니다. 최근 12개월에 거래된 서울 오피스텔을 아래 조건으로 보여 줍니다.',
@@ -188,7 +193,7 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
     return [
       h('h3', {}, !asked ? `최고 집값 ${won(b.price)}` : b.ok ? `목표 집값 ${money(b.price)}, 살 수 있습니다` : `목표 집값까지 ${won(Math.ceil(b.short))} 모자랍니다`),
       !asked && h('p', { class: 'how' }, `현금 ${won(p.cash)}${p.moving > 0 ? ` 중 이사비와 수리비 ${won(p.moving)}을 빼고 ${won(Math.max(0, p.cash - p.moving))}이 남습니다` : ''}. 여기에 대출 ${won(used)}을 더한 돈으로 집값 ${won(b.price)}과 세금과 수수료 ${won(b.costs.total)}을 냅니다.`),
-      !asked && p.moving > 0 && p.moving >= p.cash * 0.25 && h('p', { class: 'warn' }, `이사비와 수리비가 현금의 ${Math.round((p.moving / p.cash) * 100)}%를 차지합니다. 이 칸은 만원 단위입니다. 비용이 없다면 비워 두세요.`),
+      !asked && p.moving > 0 && p.moving >= p.cash * 0.25 && h('p', { class: 'warn' }, `${p.cash > 0 ? `이사비와 수리비가 현금의 ${Math.round((p.moving / p.cash) * 100)}%를 차지합니다.` : '이사비와 수리비가 가진 현금보다 많습니다.'} 이 칸은 만원 단위입니다. 비용이 없다면 비워 두세요.`),
       asked && !b.ok && h('p', {}, `은행 대출로 살 수 있는 최고 집값은 ${won(best)}입니다. 이 집을 사려면 현금이 ${won(Math.ceil(p.cash + b.short))} 있어야 합니다.`),
       b.total > 0 && h('div', { class: 'funds', role: 'img', 'aria-label': `현금 ${won(cash)}, 대출 ${won(used)}, 부족 ${won(b.short)}` }, part('cash', cash), part('loan', used), part('short', b.short)),
       h('ul', { class: 'b-legend' }, h('li', {}, h('i', { class: 'cash' }), `현금 ${won(cash)}`), h('li', {}, h('i', { class: 'loan' }), `대출 ${won(used)}`), b.short > 0 && h('li', {}, h('i', { class: 'short' }), `부족 ${won(Math.ceil(b.short))}`)),
@@ -202,7 +207,7 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
         p.repair > 0 && line('수리비', won(p.repair)),
         line('모두 더하면', won(b.total), 'sum'),
         line(['매달 상환', h('span', { class: 'sub' }, `대출 ${won(used)}, 연 ${p.rate.toFixed(2)}%, ${p.years}년`)], pay(used, p.rate, p.years)),
-        line('총이자', won(monthly(used, p.rate, p.years) * p.years * 12 - used)))),
+        line('총이자', won(Math.max(0, monthly(used, p.rate, p.years) * p.years * 12 - used))))),
     ].filter(Boolean);
   }
 
@@ -280,13 +285,13 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
     const q = $('b-find').value.replace(/\s/g, '').toLowerCase();
     const box = $('b-found');
     box.replaceChildren();
-    if (q.length < 2 || !data) return;
+    if (housing === 'offi' || q.length < 2 || !data) return;
     const names = new Map(data.regions.map((r) => [r.code, r]));
     const found = new Map();
     for (const row of data.rows) {
       if (row.trade_med12 == null) continue;
       const c = data.complexes.get(row.region)?.[row.b];
-      if (!c || !nameOf(c).replace(/\s/g, '').toLowerCase().includes(q)) continue;
+      if (!c || !`${nameOf(c)}${(c.alt ?? []).join('')}`.replace(/\s/g, '').toLowerCase().includes(q)) continue;
       const key = `${row.region}/${row.b}`;
       if (!found.has(key)) found.set(key, { c, r: names.get(row.region), n: 0, rows: [] });
       const x = found.get(key);
@@ -448,7 +453,7 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
           td('거래', `${count(x.n)}건`),
           td('세대수', x.units && `${count(x.units)}세대`),
           td('주차', x.cars == null ? null : `세대당 ${x.cars.toFixed(2)}대`),
-          td('배정 초등학교', schoolName(x.c.school)),
+          td('배정 초등학교', x.c.school?.names?.length ? [schoolName(x.c.school), x.c.school.near?.length > 0 && h('span', { class: 'sub' }, '다른 통학구역이 가까움')] : null),
           td('가까운 역', x.near ? [x.near.name, h('span', { class: 'sub' }, `${x.near.lines.join(', ')} ${distance(x.near.m)}`)] : null),
           to >= 0 && td('통근', x.trip ? tripTime(x.trip) : null));
       }) : h('tr', {}, h('td', { colspan: heads.length, class: 'empty' }, g.known ? '이 예산과 조건에 맞는 단지가 없습니다.' : '고른 조건의 자료가 이 지역에는 아직 없습니다.'))));
@@ -528,6 +533,7 @@ export function createBudget({ load, getAreas, getRail, onOpen, onChange }) {
     params: () => ({ ...params(), ...(housing !== 'apt' && { kind: housing }), ...(picked && { at: picked }) }),
     /** 'apt' or 'offi': the kind of deals shown, for opening a 단지. */
     type: () => (housing === 'offi' ? 'offi' : 'apt'),
+    dest: () => f.dest,
     restore(p) {
       for (const k of [...SHARED, 'order']) f[k] = p.get(k) ?? TARGET_DEFAULTS[k];
       if (p.has('kind')) housing = HOUSING[p.get('kind')] ? p.get('kind') : 'apt';

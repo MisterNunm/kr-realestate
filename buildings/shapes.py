@@ -77,6 +77,17 @@ def add_siblings(out, records, siblings):
     return added
 
 
+def wanted_lots(records):
+    """Map each lot to True for 오피스텔, False when 아파트 is present on mixed-use lots."""
+    apts = {(group(r["region"]), r["dong"], r["jibun"]) for r in records if r["jibun"] and r["type"] == "apt"}
+    wanted = {}
+    for r in records:
+        if r["jibun"]:
+            key = group(r["region"]), r["dong"], r["jibun"]
+            wanted[key] = False if key in apts else (wanted.get(key, False) or r["type"] == "offi")
+    return wanted
+
+
 def site_centres(paths, records):
     """Places with one point per lot of our records: the middle of its homes, by footprint.
 
@@ -91,7 +102,7 @@ def site_centres(paths, records):
     siblings = collections.defaultdict(list)
     sites = {(group(r["region"]), r["dong"], n) for r in records if r["type"] == "apt"
              for full in r.get("names", ()) for n in site_names(full)}
-    wanted = {(group(r["region"]), r["dong"], r["jibun"]): r["type"] == "offi" for r in records if r["jibun"]}
+    wanted = wanted_lots(records)
     out = Places()
     out.homes = collections.defaultdict(list)
     named = collections.Counter(key for r in records if r["type"] == "apt" for key in names_of(r))

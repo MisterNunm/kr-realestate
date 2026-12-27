@@ -67,4 +67,4 @@ def new_apartments(buildings, known):
     """
     index = Index(known)
     return [r for r in records(buildings, "apt", known, norm)
-            if not any(index.find(r["region"], {**r, "name": n}) for n in r["names"])]
+            if not any(index.known(r["region"], {**r, "name": n}) for n in r["names"])]

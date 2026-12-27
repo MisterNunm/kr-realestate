@@ -47,7 +47,7 @@ function product(p, birth) {
   ];
   if (birth) {
     // Above 1.3억 only for two incomes, each up to 1.3억.
-    const two = p.single != null && p.single < p.income && p.single <= 13000;
+    const two = p.single != null && p.single > 0 && p.single < p.income && p.single <= 13000 && p.income - p.single <= 13000;
     checks.push({ name: '소득', ok: p.income <= 13000 || (p.income <= 20000 && (p.single == null ? null : two)), text: '부부 합산 1.3억 이하, 맞벌이는 2억 이하이고 각자 1.3억 이하' });
     return { name: '신생아 특례 디딤돌', checks, years, cap: 40000, home: { price: 90000, m2: 85 }, rate: rateOf(DIDIMDOL.birthRates, p.income, years), income: p.income, deduct: false };
   }

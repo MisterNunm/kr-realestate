@@ -4,6 +4,7 @@ import argparse
 import collections
 import datetime
 import os
+import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -12,6 +13,7 @@ from collector.regions import SIDO
 from . import api, deals, enrich, match, regions
 
 USED = ("apt", "offi")  # 연립 and 다세대 are not on the page
+KST = datetime.timezone(datetime.timedelta(hours=9))
 FACILITIES = "놀이시설 and 전기차 충전소, with names " + datetime.date.today().strftime("%Y-%m")
 ADDRESS_POINTS = os.path.join(os.path.dirname(__file__), "address-points.jsonl.gz")
 OLD_FILE = "raw/buildings-11.jsonl.gz"  # 서울 only, until the first 수도권 run
@@ -45,7 +47,7 @@ def look_up(client, records, folder, limit, minutes):
     """Fill the caches from both APIs at the same time. They have separate daily limits.
 
     서울 아파트 come first, then 경기 and 인천, then 오피스텔. The biggest 단지 lead each group,
-    and a new 단지 of unknown size counts as 300 세대.
+    and a new 단지 of unknown size counts as 300 세대. Returns newly cached items added.
     """
     start = time.monotonic()
     ranked = sorted((r for r in records if r["type"] in USED),
@@ -54,21 +56,28 @@ def look_up(client, records, folder, limit, minutes):
     def kapt():
         # 단지 without 주차 first. The rest only gain the 지상/지하 split.
         codes = [r["kapt"] for r in sorted(ranked, key=lambda r: r["parking"] is not None) if r.get("kapt")]
-        api.fill(f"{folder}/kapt.jsonl.gz", codes, lambda code: api.kapt_detail(client, code),
-                 limit, start + minutes * 60, workers=4, old=f"{folder}/kapt-11.jsonl.gz")
+        path, old = f"{folder}/kapt.jsonl.gz", f"{folder}/kapt-11.jsonl.gz"
+        before = len(api.read_cache(path) or api.read_cache(old))
+        after = api.fill(path, codes, lambda code: api.kapt_detail(client, code),
+                         limit, start + minutes * 60, workers=4, old=old)
+        return max(0, len(after) - before)
 
     def register():
         # Without K-apt first: for the others the K-apt lookup may already be enough.
         missing = [r for r in ranked if not r["parking"] and api.lot_params(r)]
         missing.sort(key=lambda r: (r["type"] != "apt", bool(r.get("kapt"))))
-        api.fill(f"{folder}/register.jsonl.gz", lots_of(missing), lambda lot: api.register(client, lot),
-                 limit, start + minutes * 36, old=f"{folder}/register-11.jsonl.gz")
-        api.fill(f"{folder}/supply.jsonl.gz", lots_of(r for r in ranked if r["type"] == "apt" and api.lot_params(r)),
-                 lambda lot: api.supply_table(client, lot), limit // 3, start + minutes * 60)
+        reg_path, reg_old = f"{folder}/register.jsonl.gz", f"{folder}/register-11.jsonl.gz"
+        reg_before = len(api.read_cache(reg_path) or api.read_cache(reg_old))
+        reg_after = api.fill(reg_path, lots_of(missing), lambda lot: api.register(client, lot),
+                             limit, start + minutes * 36, old=reg_old)
+        sup_path = f"{folder}/supply.jsonl.gz"
+        sup_before = len(api.read_cache(sup_path))
+        sup_after = api.fill(sup_path, lots_of(r for r in ranked if r["type"] == "apt" and api.lot_params(r)),
+                             lambda lot: api.supply_table(client, lot), limit // 3, start + minutes * 60)
+        return max(0, len(reg_after) - reg_before) + max(0, len(sup_after) - sup_before)
 
     with ThreadPoolExecutor(2) as pool:
-        for job in [pool.submit(kapt), pool.submit(register)]:
-            job.result()
+        return sum(job.result() for job in [pool.submit(kapt), pool.submit(register)])
 
 
 def apply_caches(records, folder):
@@ -84,7 +93,7 @@ def apply_caches(records, folder):
     print("supply known for", sum(bool(r.get("supply")) for r in records), "단지")
 
 
-def collect(path, limit, minutes):
+def collect(path, limit, minutes, rounds=1, publish=False):
     key = os.environ.get("DATA_GO_KR_KEY", "").strip()
     print("DATA_GO_KR_KEY:", "set" if key else "missing, so only the public files are used")
     client, folder = api.Client(key), os.path.dirname(path) or "."
@@ -109,11 +118,13 @@ def collect(path, limit, minutes):
     print(f"서울시 공동주택 아파트 정보: {len(seoul)} rows, matched by",
           dict(match.add_seoul(seoul_records, seoul)))
     records += seoul_records[before:]
-    apartments = deals.read(folder, "apt", "apt-trade-*", f"apt-rent-*-{datetime.date.today().year}")
+    year = datetime.datetime.now(KST).year
+    apartments = deals.read(folder, "apt", "apt-trade-*", f"apt-rent-*-{year}", f"apt-rent-*-{year - 1}")
     found = deals.new_apartments(apartments, records), deals.offi(folder, records)
     print(f"only in the deals: {len(found[0])} 아파트 단지, {len(found[1])} 오피스텔 lots")
     records += found[0] + found[1]
 
+    base_added = 0
     if key:
         codes = [c for sido in ("28", "41") for c in SIDO[sido][1]]
         codes += [c for group in regions.GROUPS.values() for c in group if c not in codes]
@@ -122,8 +133,11 @@ def collect(path, limit, minutes):
         print("K-apt list:", dict(match.add_kapt_list(records, [i for v in lists.values() for i in v])))
         used = {r["kapt"] for r in records if r.get("kapt")}
         left = [i["kaptCode"] for v in lists.values() for i in v if i["kaptCode"] not in used]
-        bases = api.fill(f"{folder}/kapt-base.jsonl.gz", left, lambda code: api.kapt_base(client, code),
+        base_path = f"{folder}/kapt-base.jsonl.gz"
+        base_before = len(api.read_cache(base_path))
+        bases = api.fill(base_path, left, lambda code: api.kapt_base(client, code),
                          limit, time.monotonic() + minutes * 6, workers=4)  # a tenth of the time
+        base_added = max(0, len(bases) - base_before)
         print("K-apt by address:", dict(match.add_kapt_addresses(records, bases)))
 
     spots = places.Places.load(ADDRESS_POINTS, "위치정보요약DB")
@@ -176,13 +190,31 @@ def collect(path, limit, minutes):
                 record["school"].update({"near": near} if near else {})
     check_split(records)
     apply_caches(records, folder)
-    if key and limit:
-        look_up(client, records, folder, limit, minutes - (time.monotonic() - start) / 60)
-        apply_caches(records, folder)
-    # 빌라 were only needed to notice lots with more than one 단지.
-    records = [r for r in records if r["type"] in USED]
-    report(records)
-    enrich.save(path, records)
+    if key and limit and rounds > 0:
+        for round_num in range(rounds):
+            round_minutes = max(1, minutes - (time.monotonic() - start) / 60) if round_num == 0 else minutes
+            added = look_up(client, records, folder, limit, round_minutes)
+            if round_num > 0 and added == 0:
+                print(f"round {round_num + 1}/{rounds}: no new answers, stopping")
+                break
+            apply_caches(records, folder)
+            # 빌라 were only needed to notice lots with more than one 단지.
+            kept = [r for r in records if r["type"] in USED]
+            report(kept)
+            enrich.save(path, kept)
+            if publish and (added > 0 or (round_num == 0 and base_added > 0)):
+                subprocess.run(
+                    ["sh", ".github/buildings-publish.sh", "kapt", "kapt-list", "kapt-base",
+                     "register", "supply", "buildings"],
+                    check=True,
+                )
+            if added == 0:
+                break
+    else:
+        # 빌라 were only needed to notice lots with more than one 단지.
+        kept = [r for r in records if r["type"] in USED]
+        report(kept)
+        enrich.save(path, kept)
 
 
 def locate(path, files):
@@ -252,6 +284,8 @@ def main():
     parser.add_argument("--data", default="site/data")
     parser.add_argument("--limit", type=int, default=4500, help="most lookups per API and run")
     parser.add_argument("--minutes", type=float, default=240, help="stop the lookups after this long")
+    parser.add_argument("--rounds", type=int, default=1, help="lookup rounds without reloading public files")
+    parser.add_argument("--publish", action="store_true", help="upload caches and rebuild after each round")
     args = parser.parse_args()
     if args.command == "check":
         from . import sources
@@ -259,7 +293,7 @@ def main():
             print("This machine cannot reach the Korean sites.")
             raise SystemExit(75)  # the workflow tells this from a real error
     elif args.command == "collect":
-        collect(args.file, args.limit, args.minutes)
+        collect(args.file, args.limit, args.minutes, args.rounds, args.publish)
     elif args.command == "locate":
         locate(args.file, args.files)
     elif args.command == "enrich" and not os.path.exists(args.file) and os.path.exists(OLD_FILE):

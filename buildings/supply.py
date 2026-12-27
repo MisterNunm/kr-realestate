@@ -6,6 +6,7 @@ and similar rooms are 기타공용 and are left out.
 """
 
 import collections
+import math
 import re
 import statistics
 
@@ -29,18 +30,30 @@ def units(items):
     return list(groups.values())
 
 
+def _area(row):
+    try:
+        value = float(row.get("area"))
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) and value > 0 else None
+
+
 def unit_supply(rows):
     """(전용, 공급) of one unit, or None if the register does not say it clearly."""
-    own = [float(r["area"]) for r in rows if str(r.get("exposPubuseGbCd")) == "1"
+    own = [_area(r) for r in rows if str(r.get("exposPubuseGbCd")) == "1"
            and "아파트" in f"{r.get('mainPurpsCdNm')}{r.get('etcPurps')}"]
-    if len(own) != 1:
+    if len(own) != 1 or own[0] is None:
         return None
-    shared = 0
+    shared = 0.0
     for row in rows:
         use = str(row.get("etcPurps") or "")
         if str(row.get("exposPubuseGbCd")) == "2" and SHARED.search(use) and not OTHER.search(use):
-            shared += float(row["area"])
+            part = _area(row)
+            if part is not None:
+                shared += part
     supply = own[0] + shared
+    if supply <= 0:
+        return None
     # Outside this range the shared parts are missing or mixed with other rooms.
     return (round(own[0], 2), round(supply, 2)) if 0.6 <= own[0] / supply <= 0.88 else None
 

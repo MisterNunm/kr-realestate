@@ -69,25 +69,45 @@ jobs:
       - uses: actions/download-artifact@v4
         if: ${{ steps.rail.outputs.ok }}
         with: {pattern: "speeds-*", path: speeds}
-      - if: ${{ steps.rail.outputs.ok }}
+      - name: Check that taxi speeds and stops were downloaded
+        id: have-speeds
+        if: ${{ steps.rail.outputs.ok }}
         run: |
-          mkdir -p download
-          mv "$(ls speeds/*/speeds.csv.gz | head -1)" download/speeds.csv.gz
-          mkdir -p out && mv "$(ls speeds/*/stops.json.gz | head -1)" out/commute-stops.json.gz
-      - if: ${{ steps.rail.outputs.ok }}
+          speeds=""
+          for f in speeds/*/speeds.csv.gz; do
+            if [ -f "$f" ]; then speeds="$f"; break; fi
+          done
+          stops=""
+          for f in speeds/*/stops.json.gz; do
+            if [ -f "$f" ]; then stops="$f"; break; fi
+          done
+          if [ -n "$speeds" ] && [ -n "$stops" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::warning::Skipped: no machine could download the taxi speeds and stops from data.go.kr. No commute data was built or published, the published data is unchanged. Run it again later."
+          echo "### Skipped: no speeds runner could download from data.go.kr. Nothing was built or published; published commute data is unchanged." >> "$GITHUB_STEP_SUMMARY"
+      - if: ${{ steps.rail.outputs.ok && steps.have-speeds.outputs.ok }}
+        run: |
+          mkdir -p download out
+          set -- speeds/*/speeds.csv.gz
+          mv "$1" download/speeds.csv.gz
+          set -- speeds/*/stops.json.gz
+          mv "$1" out/commute-stops.json.gz
+      - if: ${{ steps.rail.outputs.ok && steps.have-speeds.outputs.ok }}
         run: python -m pipeline.commute.build_rail download out/commute-rail.json
-      - if: ${{ steps.rail.outputs.ok }}
+      - if: ${{ steps.rail.outputs.ok && steps.have-speeds.outputs.ok }}
         run: python -m pipeline.commute.build_roads download out/commute-roads.json.gz
-      - if: ${{ steps.rail.outputs.ok }}
+      - if: ${{ steps.rail.outputs.ok && steps.have-speeds.outputs.ok }}
         run: python -m pipeline.commute.check out/commute-rail.json out/commute-roads.json.gz
       - name: Try the nearest stops on known places
-        if: ${{ steps.rail.outputs.ok }}
+        if: ${{ steps.rail.outputs.ok && steps.have-speeds.outputs.ok }}
         run: |
           python -m pipeline.commute.build_bus download out/commute-bus.json.gz tago
           python -m pipeline.commute.check_stops out/commute-rail.json out/commute-bus.json.gz out/commute-stops.json.gz
       - name: Publish
         # Other branches only test and never publish.
-        if: ${{ steps.rail.outputs.ok && github.ref == 'refs/heads/main' }}
+        if: ${{ steps.rail.outputs.ok && steps.have-speeds.outputs.ok && github.ref == 'refs/heads/main' }}
         run: |
           gzip -k out/commute-rail.json
           if ! gh release view raw-data > /dev/null 2>&1; then

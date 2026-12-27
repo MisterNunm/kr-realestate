@@ -8,7 +8,7 @@ on:
         description: Set by the workflow when it starts itself again
         default: "1"
   push:
-    branches: [main, claude/project-thread-om1rma]
+    branches: [main]
     paths: ["pipeline/commute/*bus.py", ".github/workflows/bus.yml"]
 permissions:
   contents: write # results are kept in a GitHub Release

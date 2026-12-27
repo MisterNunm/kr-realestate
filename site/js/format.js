@@ -8,10 +8,13 @@ export const count = (n) => num.format(n);
 /** 만원 -> "12억 3,400" / "8,500만" */
 export function money(manwon) {
   if (manwon == null) return '-';
-  const eok = Math.floor(manwon / 10000);
-  const rest = Math.round(manwon % 10000);
-  if (!eok) return `${num.format(rest)}만`;
-  return rest ? `${eok}억 ${num.format(rest)}` : `${eok}억`;
+  const n = Math.round(manwon);
+  const sign = n < 0 ? '-' : '';
+  const abs = Math.abs(n);
+  const eok = Math.floor(abs / 10000);
+  const rest = abs % 10000;
+  if (!eok) return `${sign}${num.format(rest)}만`;
+  return rest ? `${sign}${eok}억 ${num.format(rest)}` : `${sign}${eok}억`;
 }
 
 /** 만원 -> "12.3억", for map labels and axis ticks */
