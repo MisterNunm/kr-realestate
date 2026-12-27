@@ -27,6 +27,15 @@ test('money and area', () => {
   assert.equal(money(123400), '12억 3,400');
   assert.equal(money(120000), '12억');
   assert.equal(money(8500), '8,500만');
+  assert.equal(money(0), '0만');
+  assert.equal(money(-0.0001), '0만');
+  assert.equal(money(-500), '-500만');
+  assert.equal(money(-10000), '-1억');
+  assert.equal(money(-15000), '-1억 5,000');
+  assert.equal(money(9999.5), '1억');
+  assert.equal(money(19999.5), '2억');
+  assert.equal(money(19999.6), '2억');
+  assert.equal(money(19999.4), '1억 9,999');
   assert.equal(area(84.99), '전용 84.99㎡ (25.7평)');
   assert.equal(area(84.99, 112.4), '전용 84.99㎡ (25.7평), 공급 34평형');
 });
@@ -322,6 +331,7 @@ test('디딤돌: each condition, the product and its amounts', () => {
   const birth = d({ birth: true, income: 12000 });
   assert.deepEqual([birth.name, birth.cap, birth.home.price, birth.rate, birth.ok], ['신생아 특례 디딤돌', 40000, 90000, 3.5, true]);
   assert.deepEqual([failed({ birth: true, income: 19000, single: 13001 }), failed({ birth: true, income: 19000, single: 10000 }), failed({ birth: true, income: 20001, single: 10000 })], [['소득'], [], ['소득']]);
+  assert.deepEqual([failed({ birth: true, income: 19000, single: 5000 }), failed({ birth: true, income: 15000, single: 0 }), failed({ birth: true, income: 19000, single: 6000 })], [['소득'], ['소득'], []]);
   assert.equal(d({ years: 25 }).years, 20);
 });
 

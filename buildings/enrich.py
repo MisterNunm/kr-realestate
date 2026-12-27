@@ -36,8 +36,7 @@ class Index:
             for name in {norm(n) for n in record["names"]}:
                 self.names[*place, name].append(record)
 
-    def find(self, region, complex_):
-        """Same lot plus name or build year, else the same 동 and name. Never a guess."""
+    def _candidates(self, region, complex_):
         place = group(region), complex_["type"], complex_["dong"]
         name, built = norm(complex_["name"]), complex_["built"]
 
@@ -45,9 +44,37 @@ class Index:
             return not built or not record["built"] or abs(built - record["built"]) <= 1
 
         lot = self.lots.get((*place, complex_["jibun"]), [])
-        for found in ([r for r in lot if name in {norm(n) for n in r["names"]}],
-                      [r for r in lot if built and record_year(r, built)],
-                      [r for r in self.names.get((*place, name), []) if name and close(r)]):
+        return (
+            [r for r in lot if name in {norm(n) for n in r["names"]}],
+            [r for r in lot if built and record_year(r, built)],
+            [r for r in self.names.get((*place, name), []) if name and close(r)],
+        )
+
+    def known(self, region, complex_):
+        """Whether any record already matches this complex, even ambiguously."""
+        return any(self._candidates(region, complex_))
+
+    def find(self, region, complex_):
+        """Same lot plus name or build year, else the same 동 and name. Never a guess."""
+        raw_name = complex_["name"] or ""
+        name, built, rental = norm(raw_name), complex_["built"], "임대" in raw_name
+        for found in self._candidates(region, complex_):
+            if len(found) > 1 and built:
+                by_year = [r for r in found if record_year(r, built)]
+                if by_year:
+                    found = by_year
+            if len(found) > 1:
+                sourced = [r for r in found if r.get("source_id") is not None]
+                if sourced:
+                    found = sourced
+            if len(found) > 1:
+                by_rental = [r for r in found if ("임대" in (r["names"][0] if r.get("names") else "")) == rental]
+                if by_rental:
+                    found = by_rental
+            if len(found) > 1 and name:
+                primary = [r for r in found if r.get("names") and norm(r["names"][0]) == name]
+                if primary:
+                    found = primary
             if len(found) == 1:
                 return found[0]
         return None

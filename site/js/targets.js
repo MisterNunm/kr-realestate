@@ -114,9 +114,6 @@ export function createTargets({ load, getRail, onOpen, onChange }) {
     }
     if (id !== run) return;
     data = next;
-    const missing = syncFilters();
-    select();
-    limit = PAGE;
     if (data.none) {
       const { sido, text } = data.none;
       $('t-status').replaceChildren(`${text} `, sido ? h('button', { type: 'button', onclick: () => { f = { ...f, sido, group: '', band: '', gu: '' }; refresh(); } }, `${sido} 보기`) : '');
@@ -124,6 +121,9 @@ export function createTargets({ load, getRail, onOpen, onChange }) {
       $('t-list').hidden = true;
       return;
     }
+    const missing = syncFilters();
+    select();
+    limit = PAGE;
     const unknown = f.dest && findStation(rail, f.dest) < 0;
     $('t-status').textContent = unknown ? `"${f.dest}" 역을 찾을 수 없습니다. 목록에서 골라 주세요.`
       : f.dest && !f.mins ? '통근 시간까지 고르면 그 시간 안의 단지만 셉니다.' : '칸을 누르면 아래에 단지 목록이 나옵니다.';
@@ -247,6 +247,7 @@ export function createTargets({ load, getRail, onOpen, onChange }) {
     refresh,
     type: () => f.type,
     deal: () => f.deal,
+    dest: () => f.dest,
     params: () => Object.fromEntries(Object.entries(f).filter(([k, v]) => v !== TARGET_DEFAULTS[k])),
     restore(p) {
       f = { ...TARGET_DEFAULTS };

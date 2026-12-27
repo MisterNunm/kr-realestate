@@ -1,15 +1,17 @@
 """All rows here are made up."""
 
+import datetime
 import importlib.util
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 import zipfile
 from unittest import mock
 
-from buildings import api, deals, enrich, facilities, match, places, supply
+from buildings import __main__ as cli, api, deals, enrich, facilities, match, places, shapes, supply
 
 
 def id_row(number, address, name, road, kind="1", built="2003-12-26", units="100"):
@@ -120,6 +122,61 @@ class Matching(unittest.TestCase):
                     json.dump(table, file)
             self.assertEqual(enrich.deal_counts(folder), {("apt", "11590", 0): 3, ("offi", "11590", 0): 3})
 
+    def test_index_disambiguation(self):
+        def rec(source_id, dong, jibun, names, built=2020, units=500):
+            return {"source_id": source_id, "region": "11440", "dong": dong, "jibun": jibun,
+                    "type": "apt", "names": names, "built": built, "units": units}
+
+        records = [
+            # (a) sourced beats phantom source_id=None, and (b) 분양 vs 임대
+            rec("id-sale", "대흥동", "806", ["마포그랑자이(1단지)", "마포그랑자이"], 2020, 900),
+            rec("id-rent", "대흥동", "806", ["마포그랑자이(1단지,임대)", "마포그랑자이"], 2020, 150),
+            rec(None, "대흥동", "806", ["마포그랑자이"], 2020, None),
+            # (c) exact primary name beats shared secondary name
+            rec("id-seohae", "병방동", "432-5", ["학마을서해", "학마을 영남아파트"], 1997, 1261),
+            rec("id-yeongnam", "병방동", "432-5", ["학마을영남", "학마을 영남아파트"], 1997, 1047),
+            rec(None, "병방동", "432-5", ["학마을영남"], 1997, None),
+            # truly ambiguous co-built identical-name blocks must still return None
+            rec("id-sk1", "공덕동", "479", ["공덕SK리더스뷰", "공덕SK리더스뷰 1단지"], 2021, 306),
+            rec("id-sk2", "공덕동", "479", ["공덕SK리더스뷰", "공덕SK리더스뷰 2단지"], 2021, 166),
+            # empty names safety
+            rec("id-empty1", "가상동", "1", [], 2010, 100),
+            rec("id-empty2", "가상동", "1", [], 2010, 100),
+        ]
+        index = enrich.Index(records)
+        q = lambda dong, jibun, name, built: {"type": "apt", "dong": dong, "jibun": jibun, "name": name, "built": built}
+        self.assertEqual(index.find("11440", q("대흥동", "806", "마포그랑자이", 2020))["source_id"], "id-sale")
+        self.assertEqual(index.find("11440", q("대흥동", "806", "마포그랑자이(임대)", 2020))["source_id"], "id-rent")
+        self.assertEqual(index.find("11440", q("병방동", "432-5", "학마을영남", 1997))["source_id"], "id-yeongnam")
+        self.assertIsNone(index.find("11440", q("공덕동", "479", "공덕SK리더스뷰", 2021)))
+        self.assertTrue(index.known("11440", q("공덕동", "479", "공덕SK리더스뷰", 2021)))
+        self.assertIsNone(index.find("11440", q("가상동", "1", None, 2010)))
+
+    def test_index_disambiguation_narrows_by_year_first(self):
+        def rec(source_id, dong, jibun, names, built):
+            return {"source_id": source_id, "region": "11350", "dong": dong, "jibun": jibun,
+                    "type": "apt", "names": names, "built": built, "units": 200}
+
+        records = [
+            # Same lot, different build years where newer infill holds exact primary name
+            rec("id-1992", "하계동", "256", ["중계9단지주공(영구임대)", "중계9단지주공영구임대아파트"], 1992),
+            rec("id-2017", "하계동", "256", ["중계9단지주공영구임대아파트", "중계9단지주공(영구임대)"], 2017),
+            # Same lot, different build years where rental differs from query name
+            rec("id-rent93", "대방동", "503", ["대방주공(임대)", "대방주공"], 1993),
+            rec("id-sale95", "대방동", "503", ["대방주공"], 1995),
+            # Rebuilt site keeping same name: old sourced vs new unsourced
+            rec("id-old85", "가상동", "50", ["재건축단지"], 1985),
+            rec(None, "가상동", "50", ["재건축단지"], 2025),
+        ]
+        index = enrich.Index(records)
+        q = lambda dong, jibun, name, built: {"type": "apt", "dong": dong, "jibun": jibun, "name": name, "built": built}
+        self.assertEqual(index.find("11350", q("하계동", "256", "중계9단지주공영구임대아파트", 1992))["source_id"], "id-1992")
+        self.assertEqual(index.find("11350", q("하계동", "256", "중계9단지주공영구임대아파트", 2017))["source_id"], "id-2017")
+        self.assertEqual(index.find("11350", q("대방동", "503", "대방주공", 1993))["source_id"], "id-rent93")
+        self.assertEqual(index.find("11350", q("대방동", "503", "대방주공", 1995))["source_id"], "id-sale95")
+        self.assertEqual(index.find("11350", q("가상동", "50", "재건축단지", 2025))["built"], 2025)
+        self.assertEqual(index.find("11350", q("가상동", "50", "재건축단지", 1985))["built"], 1985)
+
 
 @unittest.skipUnless(importlib.util.find_spec("shapefile"), "needs buildings/requirements.txt")
 class Shapes(unittest.TestCase):
@@ -169,6 +226,23 @@ class Shapes(unittest.TestCase):
         lng, lat = pyproj.Transformer.from_crs(5186, 4326, always_xy=True).transform(198055, 545005)
         self.assertAlmostEqual(records[0]["lat"], lat, 5)
         self.assertAlmostEqual(records[0]["lng"], lng, 5)
+
+
+class ShapesUnit(unittest.TestCase):
+    def test_wanted_lots_apt_precedence(self):
+        apt = {"region": "11590", "dong": "가상동", "jibun": "10", "type": "apt"}
+        offi = {"region": "11590", "dong": "가상동", "jibun": "10", "type": "offi"}
+        offi_only = {"region": "11590", "dong": "가상동", "jibun": "11", "type": "offi"}
+        villa = {"region": "11590", "dong": "가상동", "jibun": "12", "type": "villa"}
+        offi_with_villa = {"region": "11590", "dong": "가상동", "jibun": "12", "type": "offi"}
+        no_lot = {"region": "11590", "dong": "가상동", "jibun": None, "type": "apt"}
+
+        for mixed in ([apt, offi], [offi, apt]):
+            got = shapes.wanted_lots([*mixed, offi_only, villa, offi_with_villa, no_lot])
+            self.assertFalse(got[("11590", "가상동", "10")])
+            self.assertTrue(got[("11590", "가상동", "11")])
+            self.assertTrue(got[("11590", "가상동", "12")])
+            self.assertEqual(len(got), 3)
 
 
 class Points(unittest.TestCase):
@@ -230,6 +304,24 @@ class Deals(unittest.TestCase):
         self.assertEqual(api.lot_params(records[0])["bjdongCd"], "10500")
         self.assertIsNotNone(enrich.Index(records).find("11590", {
             "type": "offi", "dong": "가상동", "jibun": "7", "name": "하나타워", "built": 2010}))
+
+    def test_new_apartments_skips_ambiguous_known_lots(self):
+        row1 = {**id_row("a", "서울특별시 동작구 가상동 10", "쌍둥이", "가상로 10", built="2021-01-01"),
+                "단지명_건축물대장": "쌍둥이 1단지"}
+        row2 = {**id_row("b", "서울특별시 동작구 가상동 10", "쌍둥이", "가상로 10", built="2021-01-01"),
+                "단지명_건축물대장": "쌍둥이 2단지"}
+        rebuilt = id_row("c", "서울특별시 동작구 가상동 12", "새아파트", "가상로 12", built="2024-01-01")
+        known = match.from_id_file([row1, row2, rebuilt], {"11"})
+        base = {"umdNm": "가상동", "roadNm": "가상로", "roadNmBonbun": "00010", "roadNmBubun": "00000"}
+        with tempfile.TemporaryDirectory() as folder:
+            enrich.save(f"{folder}/apt-trade-11-2026.jsonl.gz", [{"region": "11590", "month": "202601", "items": [
+                {**base, "jibun": "10", "aptNm": "쌍둥이", "buildYear": "2021"},
+                {**base, "jibun": "12", "aptNm": "옛아파트", "buildYear": "1982"},
+                {**base, "jibun": "99", "aptNm": "진짜새단지", "buildYear": "2026"},
+            ]}])
+            buildings = deals.read(folder, "apt", "apt-trade-*")
+        added = deals.new_apartments(buildings, known)
+        self.assertEqual([(r["jibun"], r["names"][0]) for r in added], [("12", "옛아파트"), ("99", "진짜새단지")])
 
 
 @unittest.skipUnless(importlib.util.find_spec("pyproj"), "needs buildings/requirements.txt")
@@ -302,6 +394,23 @@ class Api(unittest.TestCase):
         self.assertEqual(api.register_spaces([{"totPkngCnt": 40}], title), 40)
         self.assertIsNone(api.register_spaces([], [{"indrAutoUtcnt": 0}]))
 
+    def test_fill_stops_on_daily_limit_22(self):
+        for message in ("x: result 22", "x: error 22"):
+            calls = []
+
+            def get(key):
+                calls.append(key)
+                if key == "k0":
+                    raise api.ApiError(message)
+                return {"ok": key}
+
+            with tempfile.TemporaryDirectory() as folder, mock.patch("builtins.print"):
+                keys = [f"k{i}" for i in range(90)]
+                cache = api.fill(f"{folder}/cache.jsonl.gz", keys, get, limit=90, deadline=1e18, workers=2)
+            # Stopped after the first batch of 80 despite only 1 error (< 10).
+            self.assertEqual(len(calls), 80)
+            self.assertEqual(len(cache), 79)
+
 
 class Capital(unittest.TestCase):
     def test_changed_codes_match(self):
@@ -369,6 +478,20 @@ class Capital(unittest.TestCase):
         self.assertEqual(supply.pages(90), [1])
         self.assertEqual(supply.pages(1000), [1, 3, 5, 8, 10])
 
+    def test_supply_bad_and_zero_areas(self):
+        for bad in (0, -10, "", None, "abc", float("nan"), float("inf")):
+            self.assertIsNone(supply.unit_supply(self.unit("1", bad, ("계단실", 20.0))))
+        # Missing "area" key entirely
+        self.assertIsNone(supply.unit_supply([
+            {"mgmBldrgstPk": "1", "hoNm": "1", "exposPubuseGbCd": "1", "etcPurps": "아파트"},
+            {"mgmBldrgstPk": "1", "hoNm": "1", "exposPubuseGbCd": "2", "etcPurps": "계단실"},
+        ]))
+        # Own=0 with shared=0 must not ZeroDivisionError
+        self.assertIsNone(supply.unit_supply(self.unit("1", 0, ("계단실", 0))))
+        # Bad/non-positive shared rows are ignored safely while valid positive shared rows still count
+        rows = self.unit("1", 84.9, ("계단실", 20.0), ("복도", "bad"), ("승강기", None), ("벽체", -5.0), ("현관", 0))
+        self.assertEqual(supply.unit_supply(rows), (84.9, 104.9))
+
 
 class Facilities(unittest.TestCase):
     def test_road_address_and_spread(self):
@@ -401,6 +524,176 @@ class Facilities(unittest.TestCase):
         self.assertEqual(one["point"], "facility")
         self.assertIsNone(other["lat"])  # same name, other 법정동
         self.assertEqual(facilities.apply_names(known, [twin, twin2]), {})  # two 단지 with the name
+
+
+class MainLoop(unittest.TestCase):
+    def test_look_up_returns_newly_cached_count(self):
+        records = [
+            {"type": "apt", "region": "11590", "bjd": "1159010500", "jibun": "1",
+             "units": 100, "parking": None, "kapt": "A1"},
+            {"type": "apt", "region": "11590", "bjd": "1159010500", "jibun": "2",
+             "units": 200, "parking": None, "kapt": "A2"},
+        ]
+        with tempfile.TemporaryDirectory() as folder, mock.patch("builtins.print"):
+            # Pre-seed kapt-11 fallback so A1 is already known and must not be counted as newly added.
+            api.write_cache(f"{folder}/kapt-11.jsonl.gz", {"A1": {"kaptdPcnt": "10", "kaptdPcntu": "90"}})
+            with mock.patch.object(api, "kapt_detail", return_value={"kaptdPcnt": "20", "kaptdPcntu": "180"}), \
+                 mock.patch.object(api, "register", return_value=[[], []]), \
+                 mock.patch.object(api, "supply_table", return_value={"84.00": 108.0}):
+                added = cli.look_up(mock.Mock(), records, folder, limit=10, minutes=5)
+                # 1 new kapt (A2) + 2 new register + 2 new supply = 5
+                self.assertEqual(added, 5)
+                # Second call with everything cached adds 0
+                self.assertEqual(cli.look_up(mock.Mock(), records, folder, limit=10, minutes=5), 0)
+
+    def test_collect_multi_round_rollover_villa_and_publish(self):
+        year = datetime.datetime.now(cli.KST).year
+        id_rows = [
+            id_row("a", "서울특별시 동작구 가상동 1", "하나아파트", "가상로 1", kind="1", units="100"),
+            id_row("b", "서울특별시 동작구 가상동 2", "공유아파트", "가상로 2", kind="1", units="80"),
+            id_row("v", "서울특별시 동작구 가상동 2", "공유빌라", "가상로 2", kind="3", units="10"),
+        ]
+        seoul_rows = [seoul_row(f"더미{i}", "딴길", str(i + 100)) for i in range(2000)]
+
+        fake_sources = mock.Mock()
+        fake_sources.ID_FILE = "id"
+        fake_sources.SHOPS = "shops"
+        fake_sources.ZONE_FILE = "zone"
+        fake_sources.LINK_TABLE = "link"
+        fake_sources.portal_file.side_effect = lambda ds, *_: (f"{ds}-2026.zip", b"raw")
+        fake_sources.portal_info.return_value = ("shops-2026", "url")
+        fake_sources.rows.return_value = id_rows
+        fake_sources.file_date.return_value = "2026-01-01"
+        fake_sources.seoul_list.return_value = seoul_rows
+        fake_sources.portal_standard.return_value = []
+
+        fake_zones = mock.Mock()
+        fake_zones.at.return_value = None
+        fake_zones.near.return_value = None
+        fake_schools = mock.Mock()
+        fake_schools.Zones.return_value = fake_zones
+        fake_schools.merge.return_value = None
+
+        fake_shapes = mock.Mock()
+        fake_shapes.files.return_value = []
+        fake_shapes.homes_of.return_value = ()
+
+        fake_facilities = mock.Mock()
+        fake_facilities.playgrounds.return_value = []
+        fake_facilities.chargers.return_value = []
+        fake_facilities.collect.return_value = places.Places()
+        fake_facilities.name_check.return_value = {}
+        fake_facilities.apply_names.return_value = {}
+
+        with tempfile.TemporaryDirectory() as folder:
+            # Previous-year rent-only apartment must be picked up across year rollover.
+            enrich.save(f"{folder}/apt-rent-11-{year - 1}.jsonl.gz", [{
+                "region": "11590", "month": f"{year - 1}12",
+                "items": [{"umdNm": "가상동", "jibun": "77", "aptNm": "작년전세단지", "buildYear": "2025"}],
+            }])
+            # Pre-seed shop/facility caches so those paths stay local.
+            places.Places().save(f"{folder}/shop-points.jsonl.gz", "shops-2026")
+            places.Places().save(f"{folder}/facility-points.jsonl.gz", cli.FACILITIES)
+
+            call_idx = {"n": 0}
+            round_results = [2, 1, 0]
+
+            def fake_look_up(client, recs, fld, lim, mins):
+                idx = call_idx["n"]
+                call_idx["n"] += 1
+                if idx == 1:
+                    # On round 2, add register parking for lot 2 (shared by apt + villa).
+                    # Because villa stays in all_records across rounds, apply_register must NOT assign it!
+                    api.write_cache(f"{fld}/register.jsonl.gz", {
+                        "11590 10500 0 0002 0000": [[], [{"hhldCnt": "80", "totPkngCnt": "90"}]],
+                    })
+                return round_results[idx]
+
+            fake_modules = {
+                "buildings.sources": fake_sources,
+                "buildings.schools": fake_schools,
+                "buildings.shapes": fake_shapes,
+                "buildings.facilities": fake_facilities,
+            }
+            out_path = f"{folder}/buildings.jsonl.gz"
+            with mock.patch.dict(os.environ, {"DATA_GO_KR_KEY": "test-key"}), \
+                 mock.patch.dict(sys.modules, fake_modules), \
+                 mock.patch.object(api.Client, "reachable", return_value=True), \
+                 mock.patch.object(api, "smoke", return_value=True), \
+                 mock.patch.object(api, "fill", return_value={}), \
+                 mock.patch.object(cli, "look_up", side_effect=fake_look_up) as mocked_lookup, \
+                 mock.patch.object(cli.subprocess, "run") as mocked_run, \
+                 mock.patch("builtins.print"):
+                cli.collect(out_path, limit=100, minutes=35, rounds=5, publish=True)
+
+            # Public files downloaded once (ID_FILE + ZONE_FILE), NOT repeated per round.
+            self.assertEqual(fake_sources.portal_file.call_count, 2)
+            # Early-stopped after round 3 returned 0 (3 calls total, not 5).
+            self.assertEqual(mocked_lookup.call_count, 3)
+            # Published only for rounds 0 and 1 (not round 2 when added == 0).
+            self.assertEqual(mocked_run.call_count, 2)
+            expected_cmd = ["sh", ".github/buildings-publish.sh",
+                            "kapt", "kapt-list", "kapt-base", "register", "supply", "buildings"]
+            mocked_run.assert_called_with(expected_cmd, check=True)
+
+            saved = enrich.load(out_path)
+            self.assertTrue(all(r["type"] in cli.USED for r in saved))
+            self.assertTrue(any("작년전세단지" in r["names"] for r in saved))
+            shared_apt = next(r for r in saved if "공유아파트" in r["names"])
+            self.assertIsNone(shared_apt["parking"])
+
+    def test_collect_round0_publish_gate(self):
+        id_rows = [id_row("a", "서울특별시 동작구 가상동 1", "하나아파트", "가상로 1", kind="1", units="100")]
+        seoul_rows = [seoul_row(f"더미{i}", "딴길", str(i + 100)) for i in range(2000)]
+
+        def run_once(base_added_items):
+            fake_sources = mock.Mock()
+            fake_sources.ID_FILE, fake_sources.SHOPS, fake_sources.ZONE_FILE, fake_sources.LINK_TABLE = "id", "sh", "z", "l"
+            fake_sources.portal_file.side_effect = lambda ds, *_: (f"{ds}.zip", b"raw")
+            fake_sources.portal_info.return_value = ("shops-2026", "url")
+            fake_sources.rows.return_value = id_rows
+            fake_sources.file_date.return_value = "2026-01-01"
+            fake_sources.seoul_list.return_value = seoul_rows
+            fake_sources.portal_standard.return_value = []
+            fake_zones = mock.Mock(at=mock.Mock(return_value=None), near=mock.Mock(return_value=None))
+            fake_schools = mock.Mock(Zones=mock.Mock(return_value=fake_zones), merge=mock.Mock(return_value=None))
+            fake_shapes = mock.Mock(files=mock.Mock(return_value=[]), homes_of=mock.Mock(return_value=()))
+            fake_modules = {
+                "buildings.sources": fake_sources,
+                "buildings.schools": fake_schools,
+                "buildings.shapes": fake_shapes,
+                "buildings.facilities": mock.Mock(name_check=mock.Mock(return_value={}), apply_names=mock.Mock(return_value={})),
+            }
+
+            def fake_fill(path, *args, **kwargs):
+                if path.endswith("kapt-base.jsonl.gz"):
+                    return base_added_items
+                return {}
+
+            with tempfile.TemporaryDirectory() as folder:
+                places.Places().save(f"{folder}/shop-points.jsonl.gz", "shops-2026")
+                places.Places().save(f"{folder}/facility-points.jsonl.gz", cli.FACILITIES)
+                with mock.patch.dict(os.environ, {"DATA_GO_KR_KEY": "k"}), \
+                     mock.patch.dict(sys.modules, fake_modules), \
+                     mock.patch.object(api.Client, "reachable", return_value=True), \
+                     mock.patch.object(api, "smoke", return_value=True), \
+                     mock.patch.object(api, "fill", side_effect=fake_fill), \
+                     mock.patch.object(cli, "look_up", return_value=0) as mocked_lookup, \
+                     mock.patch.object(cli.subprocess, "run") as mocked_run, \
+                     mock.patch("builtins.print"):
+                    cli.collect(f"{folder}/buildings.jsonl.gz", limit=100, minutes=35, rounds=4, publish=True)
+                return mocked_lookup.call_count, mocked_run.call_count
+
+        # added == 0 and base_added == 0: 1 round, 0 publishes
+        self.assertEqual(run_once({}), (1, 0))
+        # added == 0 and base_added > 0: 1 round, 1 publish
+        self.assertEqual(run_once({"K1": {}}), (1, 1))
+
+    def test_main_cli_rounds_and_publish(self):
+        argv = ["buildings", "collect", "--limit", "2000", "--minutes", "35", "--rounds", "8", "--publish"]
+        with mock.patch.object(sys, "argv", argv), mock.patch.object(cli, "collect") as mocked_collect:
+            cli.main()
+        mocked_collect.assert_called_once_with("raw/buildings.jsonl.gz", 2000, 35.0, 8, True)
 
 
 if __name__ == "__main__":

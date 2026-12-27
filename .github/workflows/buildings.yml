@@ -48,7 +48,12 @@ jobs:
         run: |
           mkdir -p deals
           year=$(TZ=Asia/Seoul date +%Y)
-          if gh release download raw-data --dir deals --pattern "apt-*-$year.jsonl.gz" --pattern "offi-*-$year.jsonl.gz"; then
+          prev=$((year - 1))
+          gh release download raw-data --dir deals --pattern "apt-*-$year.jsonl.gz" --pattern "offi-*-$year.jsonl.gz" || true
+          if [ -z "$(ls -A deals)" ]; then
+            gh release download raw-data --dir deals --pattern "apt-*-$prev.jsonl.gz" --pattern "offi-*-$prev.jsonl.gz" || true
+          fi
+          if [ -n "$(ls -A deals)" ]; then
             python3 -m collector build --raw deals | tail -1
             python3 -m buildings enrich
           fi
@@ -79,7 +84,5 @@ jobs:
             python3 -m buildings collect --limit 15 --minutes 5
             exit
           fi
-          for round in 1 2 3 4 5 6 7 8; do # publish what is known about every 40 minutes
-            python3 -m buildings collect --limit 2000 --minutes 35
-            sh .github/buildings-publish.sh kapt kapt-list kapt-base register supply buildings
-          done
+          # publish what is known about every 40 minutes, stopping early when nothing new is added
+          python3 -m buildings collect --limit 2000 --minutes 35 --rounds 8 --publish

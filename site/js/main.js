@@ -201,11 +201,14 @@ async function ensure(code, type) {
   return map.get(code);
 }
 
-/** The other tabs have their own 주택 유형 and deal. 예산 검토 is about buying an 아파트. */
-const mode = () => ({ targets: () => ({ type: targets.type(), deal: targets.deal() }), budget: () => ({ type: budget.type(), deal: 'trade' }) }[view]?.() ?? { type: state.type, deal: state.deal });
+/** The other tabs have their own 주택 유형, deal and commute destination. 예산 검토 is about buying an 아파트. */
+const mode = () => ({
+  targets: () => ({ type: targets.type(), deal: targets.deal(), dest: targets.dest() }),
+  budget: () => ({ type: budget.type(), deal: 'trade', dest: budget.dest() }),
+}[view]?.() ?? { type: state.type, deal: state.deal, dest: state.dest });
 
 async function show(key, areaIndex) {
-  const { type, deal } = mode();
+  const { type, deal, dest } = mode();
   const [code, b] = key.split('/');
   const region = regions.find((r) => r.code === code);
   const coverage = meta.coverage[type]?.[code];
@@ -219,7 +222,7 @@ async function show(key, areaIndex) {
   open = `${code}/${c.id}`;
   saveHash();
   const top = view === 'search' ? hits.find((x) => x.key === key)?.top : null;
-  openDetail({ c, b: +b, region, type, coverage, deal, areaIndex: areaIndex ?? top?.a, dest: state.dest });
+  openDetail({ c, b: +b, region, type, coverage, deal, areaIndex: areaIndex ?? top?.a, dest });
 }
 
 async function showLinked(link) {

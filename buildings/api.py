@@ -120,7 +120,7 @@ def fill(path, keys, get, limit, deadline, workers=8, old=None):
                     problems.append(str(error))
             write_cache(path, cache)
             print(f"{path}: {start + len(jobs)} of {len(todo)} tried, {len(problems)} failed", *problems[:1])
-            if len(problems) >= 10 or any("error 22" in p for p in problems):  # 22: daily limit
+            if len(problems) >= 10 or any("error 22" in p or "result 22" in p for p in problems):  # 22: daily limit
                 break
     print(f"{path}: {len(cache)} cached, {sum(k not in cache for k in keys)} still missing")
     return cache
