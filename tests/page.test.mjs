@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { area, floorName, isoDate, money, nameOf, parking, supplyName, distance, households, schoolName, schoolSplit } from '../site/js/format.js';
-import { commuteTo, DEFAULTS, findStation, fromHash, search, toHash, tripTime, nearestStation } from '../site/js/filter.js';
+import { AREAS, commuteTo, DEFAULTS, findStation, fromHash, search, toHash, tripTime, nearestStation } from '../site/js/filter.js';
 import { median, monthly, niceTicks, tickDigits } from '../site/js/chart.js';
 import { exactOnly, pickDeals } from '../site/js/data.js';
 import { bandOf, groupOf, groupsOf, NAMED_AREAS, regionsFor, SEOUL_GROUPS } from '../site/js/groups.js';
@@ -75,6 +75,27 @@ test('one result per building, led by the latest deal', () => {
   const hits = search([row(0, 0), row(0, 1, { trade_last_date: '2026-05-01' })], new Map([['1', [c()]]]), DEFAULTS);
   assert.equal(hits.length, 1);
   assert.equal(hits[0].top.m2, 84.9);
+});
+
+test('전용면적 bands use 50, 60, 85 and 135 cutoffs in search and targets', () => {
+  assert.deepEqual(Object.values(AREAS).map((v) => v[2]), ['50㎡ 미만', '50~60㎡', '60~85㎡', '85~135㎡', '135㎡ 초과']);
+  const sizes = [49.99, 50, 59.9, 60, 60.01, 85, 85.01, 135, 135.01];
+  const list = sizes.map((m2) => c({ areas: [m2] }));
+  const rows = sizes.map((_, i) => row(i, 0, { trade_med12: 60000, trade_n12: 1 }));
+  const map = new Map([['1', list]]);
+  const expected = {
+    xs: [49.99],
+    s: [50, 59.9, 60],
+    m: [60.01, 85],
+    l: [85.01, 135],
+    xl: [135.01],
+  };
+  for (const [key, want] of Object.entries(expected)) {
+    const inSearch = search(rows, map, { ...DEFAULTS, area: key }).map((x) => x.top.m2).sort((a, b) => a - b);
+    const inTargets = targets(rows, map, { ...TARGET_DEFAULTS, area: key }).map((x) => x.rows[0].m2).sort((a, b) => a - b);
+    assert.deepEqual(inSearch, want, `search ${key}`);
+    assert.deepEqual(inTargets, want, `targets ${key}`);
+  }
 });
 
 test('unknown parking, build year and commute never pass their filter', () => {
