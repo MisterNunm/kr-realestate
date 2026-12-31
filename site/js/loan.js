@@ -39,8 +39,8 @@ export const RULES = {
 
 /** 한국은행 금융기관 가중평균금리: new loans of 예금은행. Typed in by hand: change it when a new month comes out (ECOS table 121Y006). */
 export const AVERAGE = {
-  month: '2026년 10월', published: '2026-11-25', all: 4.98, fixed: 5.13, variable: 4.90,
-  source: 'https://biz.heraldcorp.com/article/10949211',
+  month: '2026년 11월', published: '2026-12-29', all: 4.96, fixed: 5.01, variable: 4.91,
+  source: 'https://biz.heraldcorp.com/article/10983091',
 };
 
 export const RATE_TYPES = {

@@ -95,7 +95,7 @@ Automatic but can stop:
 - 2027-01-03: first scheduled commute build. Check it succeeds.
 
 Manual, by hand:
-- **Average mortgage rates**: edit `AVERAGE` in `site/js/loan.js` each month. It currently shows 2026년 10월 (4.98% all, 5.13 fixed, 4.90 variable). Source: 한국은행 ECOS table 121Y006 or news. The owner chose hand updates over an ECOS key; do not probe ECOS with its shared sample key.
+- **Average mortgage rates**: edit `AVERAGE` in `site/js/loan.js` each month. It currently shows 2026년 11월 (4.96% all, 5.01 fixed, 4.91 variable), published 2026-12-29. Source: 한국은행 ECOS table 121Y006 or news. The owner chose hand updates over an ECOS key; do not probe ECOS with its shared sample key.
 - **채권 할인율** in `site/js/costs.js` (`defaults.discount` 13.8, dated 2026-11-24): it changes daily; editable on the page.
 - Loan rules checked 2026-12-23: LTV 40% in 규제지역, 70% elsewhere in 수도권, 생애최초 70%, 서민·실수요자 60%, caps 6억/4억/2억, stress rate 3% x share. Recheck: 은행연합회 stress rate for 2027 H1 (end of Dec 2026), DSR income averaging from 2027-01-01 (not in the calculator), 현실화율 and 법무사 보수표 yearly, 생애최초 and birth tax relief end 2028-12-31.
 - **규제지역 list** and 디딤돌 terms in `loan.js` and `didimdol.js`: recheck against official notices.
